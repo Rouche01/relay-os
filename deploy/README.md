@@ -57,7 +57,16 @@ Each run writes an **immutable snapshot** (does not overwrite prior pulls):
 └── analyses/<name>/                 # your write-ups / derived metrics
 ```
 
-Raw pulls stay under `snapshots/`; put each review under `analyses/<name>/` (point at a snapshot or `latest` in notes). Override host with `CE_SSH=…` if needed.
+Raw pulls stay under `snapshots/`; put each review under `analyses/<name>/` (point at a snapshot or `latest` in notes). If the analysis has a Cursor canvas, record the managed path in `NOTES.md` + `summary.json` `canvas`, and tell readers to open the **live** view via Command Palette → **Open Canvas** / canvas list (a markdown file link only opens source). Override host with `CE_SSH=…` if needed.
+
+Draft↔OP quality (free heuristics + optional judge sample):
+
+```bash
+./deploy/analyze-ce-draft-op.py \
+  --export .data/thinkpad-ce-export/latest \
+  --analysis .data/thinkpad-ce-export/analyses/<name>
+```
+
 
 ## systemd units
 
