@@ -44,16 +44,15 @@ import { loadDraftOpImages } from "./stages/draft/op-image.js";
 import {
   formatPromoRatioLog,
   readPromoLedger,
-  recordPromoLedgerPost,
   resolvePromoRatioStatus,
   type PromoRatioStatus,
 } from "./policy/promo-ratio.js";
 import {
   formatWarmupLog,
-  recordHelpCommentPosted,
   resolveWarmupStatus,
   type WarmupStatus,
 } from "./policy/warmup.js";
+import { recordPostCommitted } from "./stages/execute/post-committed.js";
 import {
   countPlugsThisWeek,
   formatPlaybookSummary,
@@ -3242,30 +3241,13 @@ export class CommunityEngagerController implements AppController {
 
       if (!result.dryRun && !result.idempotentHit && result.postedUrl) {
         const dataDir = runtimeCfg.reddit.dataDir;
-        // Live intensity-0 posts advance the local help-comment warmup counter.
-        if (draft.intensity === 0) {
-          try {
-            const total = await recordHelpCommentPosted(dataDir);
-            console.log(`[warmup] help comment recorded (total=${total})`);
-          } catch (err) {
-            console.warn("[warmup] failed to record help comment:", err);
-          }
-        }
-        // Every live post (help or promo) updates the rolling promo-ratio ledger.
-        try {
-          const n = await recordPromoLedgerPost(dataDir, {
-            intensity: draft.intensity,
-            jobId: result.jobId,
-            subreddit: draft.subreddit,
-            kind: engageKindOf(draft),
-            windowDays: runtimeCfg.promo.windowDays,
-          });
-          console.log(
-            `[promo] ledger recorded intensity=${draft.intensity} kind=${engageKindOf(draft)} (windowEntries=${n})`
-          );
-        } catch (err) {
-          console.warn("[promo] failed to record ledger entry:", err);
-        }
+        await recordPostCommitted(dataDir, {
+          intensity: draft.intensity,
+          jobId: result.jobId,
+          subreddit: draft.subreddit,
+          kind: engageKindOf(draft),
+          windowDays: runtimeCfg.promo.windowDays,
+        });
         // Logged-out permalink check — catch removal/shadowban before post-watch.
         try {
           visibility = await checkCommentVisibility(result.postedUrl, {

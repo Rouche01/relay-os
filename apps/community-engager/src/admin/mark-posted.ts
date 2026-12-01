@@ -4,7 +4,12 @@
  */
 import type { ActionRecord, ActionStore } from "@relay/action-store";
 import { getCommunityConfig } from "../reddit/config.js";
+import {
+  normalizePromoIntensity,
+  recordPostCommitted,
+} from "../stages/execute/post-committed.js";
 import { enrollPostWatch } from "../stages/post-watch/post-watch.js";
+import { normalizeEngageKind } from "../types.js";
 
 export interface MarkPostedResult {
   record: ActionRecord;
@@ -104,22 +109,45 @@ export async function markActionPostedAndWatch(
     },
   });
 
+  const jobId =
+    typeof p.executeJobId === "string"
+      ? p.executeJobId
+      : typeof p.jobId === "string"
+        ? p.jobId
+        : undefined;
+  const intensity = normalizePromoIntensity(p.intensity);
+  const kind = normalizeEngageKind(
+    typeof p.kind === "string"
+      ? p.kind
+      : typeof p.engageKind === "string"
+        ? p.engageKind
+        : undefined
+  );
+
   const watch = await enrollPostWatch(dataDir, {
     postedUrl,
     subreddit,
     threadUrl,
     threadTitle,
     draftId: actionId,
-    jobId:
-      typeof p.executeJobId === "string"
-        ? p.executeJobId
-        : typeof p.jobId === "string"
-          ? p.jobId
-          : undefined,
+    jobId,
     firstCheckAfterHours: cfg.postWatch.firstCheckAfterHours,
     maxAgeHours: cfg.postWatch.maxAgeHours,
     nowMs,
   });
+
+  // Parity with live execute; skip on re-mark to avoid double-counting.
+  if (!alreadyPosted) {
+    await recordPostCommitted(dataDir, {
+      intensity,
+      kind,
+      subreddit,
+      jobId,
+      windowDays: cfg.promo.windowDays,
+      postedAt,
+      nowMs,
+    });
+  }
 
   return {
     record,

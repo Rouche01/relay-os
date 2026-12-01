@@ -8,6 +8,8 @@ import {
   markActionPostedAndWatch,
   normalizeCommentPermalink,
 } from "../src/admin/mark-posted.js";
+import { readPromoLedger } from "../src/policy/promo-ratio.js";
+import { readWarmupState } from "../src/policy/warmup.js";
 import { readPostWatchQueue } from "../src/stages/post-watch/post-watch.js";
 
 describe("normalizeCommentPermalink", () => {
@@ -78,5 +80,67 @@ describe("markActionPostedAndWatch", () => {
     assert.equal(queue.watches.length, 1);
     assert.equal(queue.watches[0]!.draftId, "reddit-1xazz5s");
     assert.equal(queue.watches[0]!.subreddit, "capsulewardrobe");
+
+    // Warmup + promo ledger recorded once for intensity 0
+    const warmup = await readWarmupState(dir);
+    assert.equal(warmup.helpCommentsPosted, 1);
+    const ledger = await readPromoLedger(dir);
+    assert.equal(ledger.entries.length, 1);
+    assert.equal(ledger.entries[0]!.intensity, 0);
+    assert.equal(ledger.entries[0]!.subreddit, "capsulewardrobe");
+    assert.equal(ledger.entries[0]!.kind, "help");
+
+    // Re-marking an already-posted action must not double-count warmup or promo ledger
+    const remarked = await markActionPostedAndWatch(store, "reddit-1xazz5s", {
+      postedUrl:
+        "https://www.reddit.com/r/capsulewardrobe/comments/1xazz5s/best_trousers/xyz789/",
+      dataDir: dir,
+      nowMs: nowMs + 60_000,
+    });
+    assert.equal(remarked.alreadyPosted, true);
+    assert.equal((await readWarmupState(dir)).helpCommentsPosted, 1);
+    assert.equal((await readPromoLedger(dir)).entries.length, 1);
+  });
+
+  it("records promo ledger (not warmup help count) for intensity >= 1", async () => {
+    dir = await mkdtemp(path.join(tmpdir(), "ce-mark-posted-"));
+    const store = new FileJsonActionStore({
+      filePath: path.join(dir, "actions.json"),
+    });
+    await store.put({
+      id: "reddit-promo1",
+      appId: "community-engager",
+      status: "edited",
+      createdAt: "2026-10-20T20:00:00.000Z",
+      updatedAt: "2026-10-20T20:00:00.000Z",
+      payload: {
+        id: "reddit-promo1",
+        subreddit: "femalefashionadvice",
+        threadUrl:
+          "https://www.reddit.com/r/femalefashionadvice/comments/promo1/wardrobe/",
+        threadTitle: "Wardrobe app recs",
+        draftText: "Soft mention reply",
+        intensity: 1,
+        kind: "presence",
+        jobId: "job-promo-1",
+        status: "edited",
+      },
+    });
+
+    const nowMs = Date.parse("2026-10-20T21:00:00.000Z");
+    await markActionPostedAndWatch(store, "reddit-promo1", {
+      postedUrl:
+        "https://www.reddit.com/r/femalefashionadvice/comments/promo1/wardrobe/c1/",
+      dataDir: dir,
+      nowMs,
+    });
+
+    assert.equal((await readWarmupState(dir)).helpCommentsPosted, 0);
+    const ledger = await readPromoLedger(dir);
+    assert.equal(ledger.entries.length, 1);
+    assert.equal(ledger.entries[0]!.intensity, 1);
+    assert.equal(ledger.entries[0]!.kind, "presence");
+    assert.equal(ledger.entries[0]!.subreddit, "femalefashionadvice");
+    assert.equal(ledger.entries[0]!.jobId, "job-promo-1");
   });
 });
