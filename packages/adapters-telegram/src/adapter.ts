@@ -6,12 +6,16 @@ import {
   isNotifyOnlyDraft,
   parseCallbackData,
   parseEditCommand,
+  parseMarkPostedCallbackData,
   replyMarkupForFeedback,
 } from "./format.js";
 import type {
   TelegramAdapterConfig,
   TelegramAdapterEnv,
+  TelegramCardSentHandler,
+  TelegramIdleMessageContext,
   TelegramIdleMessageHandler,
+  TelegramMarkPostedArmHandler,
 } from "./types.js";
 
 interface Pending {
@@ -47,6 +51,8 @@ export class TelegramFeedbackAdapter implements FeedbackAdapter {
   private readonly chatId: number;
   private readonly pollTimeoutSec: number;
   private onIdleMessage: TelegramIdleMessageHandler | undefined;
+  private onCardSent: TelegramCardSentHandler | undefined;
+  private onMarkPostedArm: TelegramMarkPostedArmHandler | undefined;
 
   private pendingByRequestId = new Map<string, Pending>();
   private pendingByMessageId = new Map<number, Pending>();
@@ -67,6 +73,8 @@ export class TelegramFeedbackAdapter implements FeedbackAdapter {
     this.chatId = config.chatId ?? config.allowlistUserId;
     this.pollTimeoutSec = config.pollTimeoutSec ?? 25;
     this.onIdleMessage = config.onIdleMessage;
+    this.onCardSent = config.onCardSent;
+    this.onMarkPostedArm = config.onMarkPostedArm;
   }
 
   /**
@@ -75,6 +83,20 @@ export class TelegramFeedbackAdapter implements FeedbackAdapter {
    */
   setOnIdleMessage(handler: TelegramIdleMessageHandler | undefined): void {
     this.onIdleMessage = handler;
+  }
+
+  /**
+   * Attach or replace the card-sent hook (e.g. notify-card registry).
+   */
+  setOnCardSent(handler: TelegramCardSentHandler | undefined): void {
+    this.onCardSent = handler;
+  }
+
+  /**
+   * Attach or replace the Mark posted callback arm hook (`m:<subjectId>`).
+   */
+  setOnMarkPostedArm(handler: TelegramMarkPostedArmHandler | undefined): void {
+    this.onMarkPostedArm = handler;
   }
 
   /**
@@ -124,6 +146,18 @@ export class TelegramFeedbackAdapter implements FeedbackAdapter {
       disable_web_page_preview: true,
       reply_markup: replyMarkupForFeedback(request),
     });
+
+    if (this.onCardSent) {
+      try {
+        await this.onCardSent({
+          messageId: message.message_id,
+          chatId: message.chat.id,
+          request,
+        });
+      } catch (err) {
+        console.error("[telegram-adapter] onCardSent failed:", err);
+      }
+    }
 
     // Notify-only: card is the copy-paste notify — no Approve wait.
     if (isNotifyOnlyDraft(request)) {
@@ -209,6 +243,33 @@ export class TelegramFeedbackAdapter implements FeedbackAdapter {
     });
   }
 
+  /**
+   * Simulate an allowlisted inline button callback (unit tests / local harness).
+   * Does not run the poll loop.
+   */
+  async ingestAllowlistedCallback(
+    data: string,
+    opts?: { messageId?: number; callbackQueryId?: string }
+  ): Promise<void> {
+    await this.handleCallback({
+      update_id: 0,
+      callback_query: {
+        id: opts?.callbackQueryId ?? `cq-${Date.now()}`,
+        from: { id: this.allowlistUserId, first_name: "ops" },
+        data,
+        ...(opts?.messageId != null
+          ? {
+              message: {
+                message_id: opts.messageId,
+                date: Math.floor(Date.now() / 1000),
+                chat: { id: this.chatId, type: "private" },
+              },
+            }
+          : {}),
+      },
+    });
+  }
+
   private async pollLoop(): Promise<void> {
     while (this.running) {
       try {
@@ -245,6 +306,38 @@ export class TelegramFeedbackAdapter implements FeedbackAdapter {
       return;
     }
     if (!cq.data) return;
+
+    const markActionId = parseMarkPostedCallbackData(cq.data);
+    if (markActionId) {
+      const pendingForMsg =
+        cq.message?.message_id != null
+          ? this.pendingByMessageId.get(cq.message.message_id)
+          : undefined;
+      const pendingForReq = this.pendingByRequestId.get(markActionId);
+      if (pendingForMsg || pendingForReq) {
+        await this.client.answerCallbackQuery(cq.id, "Already pending approval");
+        return;
+      }
+      if (!this.onMarkPostedArm) {
+        await this.client.answerCallbackQuery(cq.id, "Mark posted not configured");
+        return;
+      }
+      try {
+        await this.onMarkPostedArm(markActionId, {
+          actionId: markActionId,
+          userId: cq.from.id,
+          chatId: cq.message?.chat.id ?? this.chatId,
+          ...(cq.message?.message_id != null
+            ? { messageId: cq.message.message_id }
+            : {}),
+        });
+        await this.client.answerCallbackQuery(cq.id, "Send the comment link now");
+      } catch (err) {
+        console.error("[telegram-adapter] onMarkPostedArm failed:", err);
+        await this.client.answerCallbackQuery(cq.id, "Could not arm mark-posted");
+      }
+      return;
+    }
 
     const parsed = parseCallbackData(cq.data);
     if (!parsed) {
@@ -299,7 +392,14 @@ export class TelegramFeedbackAdapter implements FeedbackAdapter {
     if (!pending) {
       // Fire-and-forget: idle ops (e.g. engage) can await HITL present().
       // Awaiting here deadlocks the poll loop — Approve callbacks never run.
-      this.dispatchIdle(text);
+      this.dispatchIdle({
+        text,
+        chatId: msg.chat.id,
+        userId: msg.from.id,
+        ...(msg.reply_to_message?.message_id != null
+          ? { replyToMessageId: msg.reply_to_message.message_id }
+          : {}),
+      });
       return;
     }
 
@@ -373,18 +473,18 @@ export class TelegramFeedbackAdapter implements FeedbackAdapter {
    * Kick off idle ops without blocking the caller (poll loop).
    * Long handlers that call {@link present} must not hold getUpdates.
    */
-  private dispatchIdle(text: string): void {
+  private dispatchIdle(ctx: TelegramIdleMessageContext): void {
     if (!this.onIdleMessage) return;
-    void this.runIdleMessage(text);
+    void this.runIdleMessage(ctx);
   }
 
-  private async runIdleMessage(text: string): Promise<void> {
+  private async runIdleMessage(ctx: TelegramIdleMessageContext): Promise<void> {
     if (!this.onIdleMessage) return;
     try {
-      const reply = await this.onIdleMessage(text);
+      const reply = await this.onIdleMessage(ctx);
       if (reply == null || reply === "") return;
       await this.client.sendMessage({
-        chat_id: this.chatId,
+        chat_id: ctx.chatId,
         text: truncateTelegramText(reply),
         disable_web_page_preview: true,
       });
@@ -393,7 +493,7 @@ export class TelegramFeedbackAdapter implements FeedbackAdapter {
       const message = err instanceof Error ? err.message : String(err);
       try {
         await this.client.sendMessage({
-          chat_id: this.chatId,
+          chat_id: ctx.chatId,
           text: truncateTelegramText(`Ops error: ${message}`),
           disable_web_page_preview: true,
         });

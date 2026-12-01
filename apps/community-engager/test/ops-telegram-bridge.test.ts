@@ -75,7 +75,7 @@ describe("Telegram idle → OpsController bridge", () => {
       },
     });
 
-    adapter.setOnIdleMessage(async (text) =>
+    adapter.setOnIdleMessage(async ({ text }) =>
       handleOpsWithAck(ops, text, CommunityEngagerManifest, async (msg) => {
         sent.push(`ack:${msg}`);
       })

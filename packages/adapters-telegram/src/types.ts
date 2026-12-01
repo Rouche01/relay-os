@@ -1,10 +1,44 @@
+import type { FeedbackRequest } from "@relay/protocol";
+
+/** Context passed to {@link TelegramIdleMessageHandler}. */
+export interface TelegramIdleMessageContext {
+  text: string;
+  replyToMessageId?: number;
+  chatId: number;
+  userId?: number;
+}
+
 /**
  * Called when an allowlisted user sends text and no HITL present is pending.
  * Return a reply string to send back to the chat (ops intents, etc.).
  */
 export type TelegramIdleMessageHandler = (
-  text: string
+  ctx: TelegramIdleMessageContext
 ) => Promise<string | void>;
+
+/** Info emitted after {@link TelegramFeedbackAdapter.present} sends a card. */
+export interface TelegramCardSentInfo {
+  messageId: number;
+  chatId: number;
+  request: FeedbackRequest;
+}
+
+export type TelegramCardSentHandler = (
+  info: TelegramCardSentInfo
+) => void | Promise<void>;
+
+/** Context passed alongside `actionId` when an operator taps Mark posted (`m:<id>`). */
+export interface TelegramMarkPostedArmInfo {
+  actionId: string;
+  userId: number;
+  chatId: number;
+  messageId?: number;
+}
+
+export type TelegramMarkPostedArmHandler = (
+  actionId: string,
+  info: TelegramMarkPostedArmInfo
+) => void | Promise<void>;
 
 /** Config for the Telegram HITL adapter. */
 export interface TelegramAdapterConfig {
@@ -23,6 +57,15 @@ export interface TelegramAdapterConfig {
    * instead of being dropped. HITL always wins when a present is in flight.
    */
   onIdleMessage?: TelegramIdleMessageHandler;
+  /**
+   * Called after `sendMessage` in `present()` (including notify-only cards).
+   */
+  onCardSent?: TelegramCardSentHandler;
+  /**
+   * Called when an allowlisted operator taps a notify-only card's Mark posted
+   * button (`callback_data` = `m:<subjectId>`).
+   */
+  onMarkPostedArm?: TelegramMarkPostedArmHandler;
   /**
    * Inject a client (tests). Defaults to a real {@link TelegramClient}.
    * @internal

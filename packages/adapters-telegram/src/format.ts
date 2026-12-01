@@ -98,15 +98,33 @@ export function formatFeedbackMessage(request: FeedbackRequest): string {
   return truncate(lines.join("\n"), MAX_TG);
 }
 
+const MAX_CALLBACK_DATA_BYTES = 64;
+
 /**
  * Inline keyboard for a feedback present.
- * Notify-only drafts: no Approve/Abort (card is the copy-paste notify).
+ * Notify-only drafts: single Mark posted button (`m:<subjectId>`) when subjectId fits 64 bytes.
  */
 export function replyMarkupForFeedback(request: FeedbackRequest): unknown {
   if (isNotifyOnlyDraft(request)) {
+    const subjectId = request.context?.subjectId?.trim();
+    if (subjectId) {
+      return markPostedKeyboard(subjectId);
+    }
     return { inline_keyboard: [] };
   }
   return approveAbortKeyboard(request.id, request.type);
+}
+
+/** Single Mark posted button (`callback_data` = `m:<actionId>`). */
+export function markPostedKeyboard(actionId: string): unknown {
+  const id = actionId.trim();
+  const data = `m:${id}`;
+  if (!id || Buffer.byteLength(data, "utf8") > MAX_CALLBACK_DATA_BYTES) {
+    return { inline_keyboard: [] };
+  }
+  return {
+    inline_keyboard: [[{ text: "Mark posted", callback_data: data }]],
+  };
 }
 
 export function approveAbortKeyboard(requestId: string, type?: string): unknown {
@@ -133,6 +151,14 @@ export function parseCallbackData(
     action: m[1] === "ok" ? "proceed" : "abort",
     requestId: m[2],
   };
+}
+
+/** Extract action/subject id from callback_data `m:<actionId>`. */
+export function parseMarkPostedCallbackData(data: string): string | null {
+  const m = /^m:([^\s]+)$/.exec(data);
+  if (!m) return null;
+  const id = m[1].trim();
+  return id.length > 0 ? id : null;
 }
 
 /** Parse `edit: …` (case-insensitive). */

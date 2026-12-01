@@ -8,12 +8,25 @@ import {
 
 function mockClient() {
   const sent: string[] = [];
+  const sentParams: Array<{
+    text: string;
+    chat_id: number;
+    reply_markup?: unknown;
+  }> = [];
+  const callbackAnswers: Array<{ id: string; text?: string }> = [];
   let messageId = 100;
   return {
     sent,
+    sentParams,
+    callbackAnswers,
     client: {
-      async sendMessage(params: { text: string; chat_id: number }) {
+      async sendMessage(params: {
+        text: string;
+        chat_id: number;
+        reply_markup?: unknown;
+      }) {
         sent.push(params.text);
+        sentParams.push(params);
         messageId += 1;
         return {
           message_id: messageId,
@@ -26,7 +39,9 @@ function mockClient() {
         await new Promise((r) => setTimeout(r, 20));
         return [];
       },
-      async answerCallbackQuery() {},
+      async answerCallbackQuery(id: string, text?: string) {
+        callbackAnswers.push({ id, text });
+      },
       async editMessageReplyMarkup() {},
     },
   };
@@ -58,21 +73,61 @@ function approvalRequest(id = "req-1"): FeedbackRequest {
 describe("TelegramFeedbackAdapter idle ops", () => {
   it("forwards idle allowlisted text to onIdleMessage and replies", async () => {
     const { client, sent } = mockClient();
-    const idleCalls: string[] = [];
+    const idleCalls: Array<{
+      text: string;
+      replyToMessageId?: number;
+      chatId: number;
+      userId?: number;
+    }> = [];
     const adapter = new TelegramFeedbackAdapter({
       botToken: "test",
       allowlistUserId: 42,
       client,
-      onIdleMessage: async (text) => {
-        idleCalls.push(text);
-        return `ok:${text}`;
+      onIdleMessage: async (ctx) => {
+        idleCalls.push(ctx);
+        return `ok:${ctx.text}`;
       },
     });
 
     await adapter.ingestAllowlistedText("status");
     await waitFor(() => idleCalls.length === 1);
-    assert.deepEqual(idleCalls, ["status"]);
+    assert.deepEqual(idleCalls, [{ text: "status", chatId: 42, userId: 42 }]);
     assert.equal(sent.at(-1), "ok:status");
+  });
+
+  it("passes replyToMessageId and chatId to idle handler", async () => {
+    const { client } = mockClient();
+    const seen: Array<{
+      text: string;
+      replyToMessageId?: number;
+      chatId: number;
+    }> = [];
+    const adapter = new TelegramFeedbackAdapter({
+      botToken: "test",
+      allowlistUserId: 42,
+      chatId: 9001,
+      client,
+      onIdleMessage: async (ctx) => {
+        seen.push({
+          text: ctx.text,
+          replyToMessageId: ctx.replyToMessageId,
+          chatId: ctx.chatId,
+        });
+      },
+    });
+
+    await adapter.ingestAllowlistedText(
+      "https://www.reddit.com/r/test/comments/abc/title/def/",
+      { replyToMessageId: 101 }
+    );
+    await waitFor(() => seen.length === 1);
+    assert.deepEqual(seen, [
+      {
+        text: "https://www.reddit.com/r/test/comments/abc/title/def/",
+        replyToMessageId: 101,
+        chatId: 9001,
+      },
+    ]);
   });
 
   it("does not call idle handler while HITL present is pending", async () => {
@@ -117,7 +172,7 @@ describe("TelegramFeedbackAdapter idle ops", () => {
     await adapter.ingestAllowlistedText("status");
     assert.equal(sent.length, 0);
 
-    adapter.setOnIdleMessage(async (t) => `got ${t}`);
+    adapter.setOnIdleMessage(async ({ text }) => `got ${text}`);
     await adapter.ingestAllowlistedText("help");
     await waitFor(() => sent.at(-1) === "got help");
     assert.equal(sent.at(-1), "got help");
@@ -160,7 +215,7 @@ describe("TelegramFeedbackAdapter idle ops", () => {
       botToken: "test",
       allowlistUserId: 42,
       client,
-      onIdleMessage: async (text) => {
+      onIdleMessage: async ({ text }) => {
         idleCalls.push(text);
         return `ops:${text}`;
       },
@@ -208,6 +263,117 @@ describe("TelegramFeedbackAdapter idle ops", () => {
     await adapter.ingestAllowlistedText("approve", { replyToMessageId: 101 });
     await adapter.ingestAllowlistedText("abort", { replyToMessageId: 102 });
     await Promise.all([p1, p2]);
+    await adapter.stop();
+  });
+
+  it("notify-only card emits onCardSent, auto-proceeds, and routes replies to idle handler", async () => {
+    const { client, sentParams } = mockClient();
+    const cardsSent: Array<{
+      messageId: number;
+      chatId: number;
+      subjectId?: string;
+    }> = [];
+    const idleReplies: Array<{ text: string; replyToMessageId?: number }> = [];
+
+    const adapter = new TelegramFeedbackAdapter({
+      botToken: "test",
+      allowlistUserId: 42,
+      client,
+      onCardSent: ({ messageId, chatId, request }) => {
+        cardsSent.push({
+          messageId,
+          chatId,
+          subjectId: request.context?.subjectId,
+        });
+      },
+      onIdleMessage: async ({ text, replyToMessageId }) => {
+        idleReplies.push({ text, replyToMessageId });
+        return "marked";
+      },
+    });
+
+    const notifyReq: FeedbackRequest = {
+      id: "req-notify",
+      agentId: "agent",
+      type: "approval",
+      prompt: "Post manually",
+      required: true,
+      context: {
+        subjectId: "reddit-abc123",
+        title: "Need advice",
+        body: "Here is a helpful reply.",
+        url: "https://www.reddit.com/r/test/comments/abc123/need_advice/",
+        meta: { kind: "draft", postMode: "manual" },
+      },
+    };
+
+    const res = await adapter.present(notifyReq);
+    assert.equal(res.action, "proceed");
+    assert.equal(res.value, true);
+    assert.equal(adapter.hasPendingHitl(), false);
+    assert.deepEqual(cardsSent, [
+      { messageId: 101, chatId: 42, subjectId: "reddit-abc123" },
+    ]);
+    assert.deepEqual(sentParams[0]?.reply_markup, {
+      inline_keyboard: [
+        [{ text: "Mark posted", callback_data: "m:reddit-abc123" }],
+      ],
+    });
+
+    await adapter.ingestAllowlistedText(
+      "https://www.reddit.com/r/test/comments/abc123/need_advice/c1/",
+      { replyToMessageId: 101 }
+    );
+    await waitFor(() => idleReplies.length === 1);
+    assert.deepEqual(idleReplies, [
+      {
+        text: "https://www.reddit.com/r/test/comments/abc123/need_advice/c1/",
+        replyToMessageId: 101,
+      },
+    ]);
+    await adapter.stop();
+  });
+
+  it("m:<actionId> callback arms onMarkPostedArm without settling pending HITL", async () => {
+    const { client, callbackAnswers } = mockClient();
+    const armed: Array<{ actionId: string; userId: number; messageId?: number }> =
+      [];
+
+    const adapter = new TelegramFeedbackAdapter({
+      botToken: "test",
+      allowlistUserId: 42,
+      client,
+    });
+    adapter.setOnMarkPostedArm((actionId, info) => {
+      armed.push({
+        actionId,
+        userId: info.userId,
+        messageId: info.messageId,
+      });
+    });
+
+    // Keep an unrelated HITL card pending to ensure m: callback doesn't settle it
+    const pendingHitl = adapter.present(approvalRequest("req-other"));
+    await Promise.resolve();
+    assert.equal(adapter.hasPendingHitl(), true);
+
+    await adapter.ingestAllowlistedCallback("m:reddit-manual1", {
+      messageId: 99,
+      callbackQueryId: "cq-mark-1",
+    });
+
+    assert.deepEqual(armed, [
+      { actionId: "reddit-manual1", userId: 42, messageId: 99 },
+    ]);
+    assert.deepEqual(callbackAnswers, [
+      { id: "cq-mark-1", text: "Send the comment link now" },
+    ]);
+    assert.equal(adapter.hasPendingHitl(), true);
+
+    // Cleanly settle the unrelated pending HITL
+    await adapter.ingestAllowlistedText("approve");
+    const res = await pendingHitl;
+    assert.equal(res.action, "proceed");
     await adapter.stop();
   });
 });

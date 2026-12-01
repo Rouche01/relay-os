@@ -164,7 +164,7 @@ async function main(): Promise<void> {
   };
 
   if (telegram) {
-    telegram.setOnIdleMessage(async (text) => runOpsLine(text));
+    telegram.setOnIdleMessage(async ({ text }) => runOpsLine(text));
     try {
       await telegram.setMyCommands([...OPS_TELEGRAM_COMMANDS]);
     } catch (err) {

@@ -4,6 +4,8 @@ import type { FeedbackRequest } from "@relay/protocol";
 import {
   formatFeedbackMessage,
   isNotifyOnlyDraft,
+  markPostedKeyboard,
+  parseMarkPostedCallbackData,
   replyMarkupForFeedback,
   resolveFeedbackKind,
 } from "../src/format.js";
@@ -121,9 +123,29 @@ describe("formatFeedbackMessage", () => {
     assert.doesNotMatch(text, /<b>Status:<\/b>/);
     assert.doesNotMatch(text, /Rationale/);
     const markup = replyMarkupForFeedback(req) as {
-      inline_keyboard: unknown[];
+      inline_keyboard: Array<Array<{ text: string; callback_data: string }>>;
     };
-    assert.deepEqual(markup.inline_keyboard, []);
+    assert.deepEqual(markup.inline_keyboard, [
+      [{ text: "Mark posted", callback_data: "m:reddit-1" }],
+    ]);
+  });
+
+  it("notify-only draft without subjectId (or >64B) falls back to empty keyboard", () => {
+    const noSubj = base({
+      type: "approval",
+      prompt: "Copy reply",
+      context: {
+        body: "hi",
+        meta: { kind: "draft", postMode: "manual" },
+      },
+    });
+    assert.deepEqual(replyMarkupForFeedback(noSubj), { inline_keyboard: [] });
+    assert.deepEqual(markPostedKeyboard("x".repeat(63)), {
+      inline_keyboard: [],
+    });
+    assert.equal(parseMarkPostedCallbackData("m:reddit-1xazz5s"), "reddit-1xazz5s");
+    assert.equal(parseMarkPostedCallbackData("r:ok:req1"), null);
+    assert.equal(parseMarkPostedCallbackData("m:"), null);
   });
 
   it("formats discover with pick-one header and options", () => {
