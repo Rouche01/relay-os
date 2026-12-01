@@ -1,6 +1,7 @@
 import {
   formatLiveDraftRepairAppendix,
   scoreLiveDraft,
+  significantTokens,
   type DraftScoreFinding,
 } from "../../eval/draft-score.js";
 import {
@@ -507,7 +508,31 @@ function clampIntensity(n: PromoIntensity): PromoIntensity {
   return 0;
 }
 
-function buildStubDraft(input: {
+/**
+ * Soft-ground stub copy from title-first tokens (then OP), without an On “title” citation.
+ * Preferring the title keeps eval `mustGroundIn` tokens in the paste text.
+ */
+function stubGroundCue(title: string, opText: string): string {
+  const seen = new Set<string>();
+  const tokens: string[] = [];
+  for (const t of [...significantTokens(title, 8), ...significantTokens(opText, 8)]) {
+    if (seen.has(t)) continue;
+    seen.add(t);
+    tokens.push(t);
+    if (tokens.length >= 4) break;
+  }
+  if (tokens.length === 0) return "";
+  if (tokens.length === 1) return tokens[0]!;
+  if (tokens.length === 2) return `${tokens[0]} / ${tokens[1]}`;
+  return tokens.slice(0, 4).join(", ");
+}
+
+/**
+ * Help-lane stub fallback (tests / no LLM key).
+ * Must read like a Reddit comment: no title citation, no memory/policy echo.
+ * `memoryHint` is ignored for copy (clamps stay elsewhere).
+ */
+export function buildStubDraft(input: {
   title: string;
   opText: string;
   intensity: PromoIntensity;
@@ -517,29 +542,32 @@ function buildStubDraft(input: {
   campaign?: string;
   mediaLed?: boolean;
 }): string {
-  const helpFirst = input.mediaLed
-    ? `For “${input.title}” I can't see the photos, so I won't guess the pieces. ` +
-      `What's the dressiest item in the set, and are you aiming polished or more relaxed? ` +
-      `Those two usually decide the path.`
-    : input.opText.trim().length > 40
-      ? `On “${input.title}” I'd lean on what you already called out and pick one priority (comfort, polish, or repeat wear). ` +
-        `Once that's clear, the next piece is easier.`
-      : `On “${input.title}” I'd get specific before buying or rebuilding: what's the main constraint (work hours, heat, budget, body change)? ` +
-        `Name that and people can actually suggest pieces that fit.`;
+  void input.memoryHint;
+  void input.subreddit;
+  void input.campaign;
 
-  const memoryNote = input.memoryHint
-    ? ` Keeping this help-first based on past feedback.`
-    : "";
+  const op = input.opText.trim();
+  const cue = stubGroundCue(input.title, op);
+  const helpFirst = input.mediaLed
+    ? cue
+      ? `On the ${cue} side, what's the dressiest piece in what you posted, and are you aiming polished or more relaxed? Those two usually decide the path.`
+      : `What's the dressiest piece in what you posted, and are you aiming polished or more relaxed? Those two usually decide the path.`
+    : op.length > 40
+      ? cue
+        ? `I'd start from the ${cue} angle you already named and make one concrete call rather than a full rebuild. If dressiness or budget is still fuzzy, say which matters more.`
+        : `I'd start from the constraint you already named and make one concrete call rather than a full rebuild. If dressiness or budget is still fuzzy, say which matters more.`
+      : cue
+        ? `For ${cue}, what's the main constraint (work hours, heat, budget, or fit)? Name that and people can actually suggest pieces that fit.`
+        : `What's the main constraint (work hours, heat, budget, or fit)? Name that and people can actually suggest pieces that fit.`;
 
   if (input.intensity === 0) {
-    return helpFirst + memoryNote;
+    return helpFirst;
   }
 
   if (input.intensity === 1) {
     return (
       helpFirst +
-      ` I've been trying a small styling helper called GoStylens for the “keep it coherent” part (just the name, no link).` +
-      memoryNote
+      ` I've been trying a small styling helper called GoStylens for the “keep it coherent” part (just the name, no link).`
     );
   }
 
@@ -547,33 +575,33 @@ function buildStubDraft(input: {
   const lp = input.lpBaseUrl ?? "https://gostylens.app";
   return (
     helpFirst +
-    ` Full disclosure: I'm the founder of GoStylens. If a lightweight system helper sounds useful: ${lp}` +
-    memoryNote
+    ` Full disclosure: I'm the founder of GoStylens. If a lightweight system helper sounds useful: ${lp}`
   );
 }
 
-/** Short presence-lane stub (intensity 0, no product). */
+/**
+ * Presence-lane stub (intensity 0, no product).
+ * Short reaction — no On/For “title” opener, no coach framework.
+ */
 export function buildPresenceStubDraft(input: {
   title: string;
   opText: string;
   mediaLed?: boolean;
 }): string {
-  const title = input.title.trim() || "this look";
+  const cue = stubGroundCue(input.title, input.opText);
   if (input.mediaLed) {
-    return (
-      `On “${title}” I'd push one notch dressier or more relaxed so it reads on purpose. ` +
-      `Mixed signals are what make a look feel unfinished.`
-    );
+    return cue
+      ? `On the ${cue} vibe, I'd push one notch dressier or more relaxed so it reads on purpose. Mixed signals are what make a look feel unfinished.`
+      : `I'd push one notch dressier or more relaxed so it reads on purpose. Mixed signals are what make a look feel unfinished.`;
   }
   const body = input.opText.trim();
   if (body.length > 40) {
-    return (
-      `On “${title}” I'd keep the strongest note from what you wrote and quiet the rest. ` +
-      `That usually fixes the almost-there feeling faster than adding more.`
-    );
+    return cue
+      ? `I'd keep the strongest ${cue} note from what you wrote and quiet the rest. That usually fixes the almost-there feeling faster than adding more.`
+      : `I'd keep the strongest note from what you wrote and quiet the rest. That usually fixes the almost-there feeling faster than adding more.`;
   }
-  return (
-    `For “${title}” my take is commit to one note (sharp, soft, or loud) and drop whatever fights it. ` +
-    `Mixed signals are what make fits feel off.`
-  );
+  if (cue) {
+    return `${cue} can work if you commit to one note (sharp, soft, or loud) and drop whatever fights it.`;
+  }
+  return `Commit to one note (sharp, soft, or loud) and drop whatever fights it. Mixed signals are what make fits feel off.`;
 }

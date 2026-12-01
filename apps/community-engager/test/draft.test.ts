@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { afterEach, describe, it } from "node:test";
 import {
+  buildPresenceStubDraft,
+  buildStubDraft,
   draftReply,
   isDraftSkipped,
   stripEmDashes,
@@ -492,6 +494,37 @@ const TINY_PNG: FetchedOpImage = {
   bytes: 68,
 };
 
+describe("stub hygiene", () => {
+  it("help stub never cites the title or echoes memory/policy", () => {
+    const text = buildStubDraft({
+      title: "Pantone color of the year 2027: Aqua Splash",
+      opText:
+        "Would you use Aqua Splash in your wardrobe? Nostalgia for Aqua Sky, chevron prints, chunky necklaces.",
+      intensity: 0,
+      subreddit: "femalefashionadvice",
+      memoryHint: true,
+    });
+    assert.doesNotMatch(text, /On [“"]/i);
+    assert.doesNotMatch(text, /For [“"]/i);
+    assert.doesNotMatch(text, /past feedback/i);
+    assert.doesNotMatch(text, /help-first/i);
+    assert.doesNotMatch(text, /pick one priority/i);
+    assert.doesNotMatch(text, /can't see the photos/i);
+    assert.match(text, /you already named/i);
+    assert.doesNotMatch(text, /On [“"].+[”"]/i);
+  });
+
+  it("presence stub reacts without On-title opener", () => {
+    const text = buildPresenceStubDraft({
+      title: "Navy trousers + white tee for drinks?",
+      opText: "Too casual?",
+    });
+    assert.doesNotMatch(text, /On [“"]/i);
+    assert.doesNotMatch(text, /For [“"]/i);
+    assert.match(text, /drinks|trousers|navy/i);
+  });
+});
+
 describe("draftReply stub fallback", () => {
   it("uses the stub when the selected provider has no API key", async () => {
     delete process.env.GEMINI_API_KEY;
@@ -507,10 +540,14 @@ describe("draftReply stub fallback", () => {
     assert.equal(outcome.media.opMediaKind, "none");
     assert.equal(outcome.media.imageAttached, false);
     assert.equal(outcome.media.imageCount, 0);
-    assert.match(outcome.draft.draftText, /I'd lean on what you already called out/);
+    assert.match(outcome.draft.draftText, /I'd start from the .+ you already named/i);
+    assert.match(outcome.draft.draftText, /warehouse|tshirts|survive/i);
     assert.doesNotMatch(outcome.draft.draftText, /GoStylens/);
     assert.doesNotMatch(outcome.draft.draftText, /[—–]/);
     assert.doesNotMatch(outcome.draft.draftText, /1\)/);
+    assert.doesNotMatch(outcome.draft.draftText, /^On [“"]/i);
+    assert.doesNotMatch(outcome.draft.draftText, /past feedback/i);
+    assert.doesNotMatch(outcome.draft.draftText, /pick one priority/i);
   });
 
   it("strips em dashes from human text overrides too", async () => {
@@ -542,7 +579,8 @@ describe("draftReply stub fallback", () => {
     if (outcome.skipped) return;
     assert.equal(outcome.provider, "stub");
     assert.equal(outcome.draft.intensity, 0);
-    assert.match(outcome.draft.draftText, /drinks/i);
+    assert.match(outcome.draft.draftText, /drinks|trousers|navy/i);
+    assert.doesNotMatch(outcome.draft.draftText, /^On [“"]/i);
     assert.doesNotMatch(outcome.draft.draftText, /GoStylens/i);
     assert.ok(presenceForcesIntensity0(outcome.draft));
   });
