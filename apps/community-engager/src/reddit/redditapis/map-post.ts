@@ -2,6 +2,26 @@ import type { RedditListingPost } from "../client.js";
 import { isDirectImageUrl } from "../listing-image.js";
 import type { RedditApisPost } from "./types.js";
 
+/**
+ * Direct CDN URLs from redditapis `gallery_images` (display order, capped).
+ */
+export function galleryUrlsFromRedditApisPost(
+  post: Pick<RedditApisPost, "gallery_images">,
+  maxImages = 5
+): string[] {
+  const imgs = post.gallery_images;
+  if (!Array.isArray(imgs) || imgs.length === 0) return [];
+  const cap = Math.max(1, Math.floor(maxImages) || 5);
+  const out: string[] = [];
+  for (const g of imgs) {
+    if (out.length >= cap) break;
+    if (!g || typeof g !== "object") continue;
+    const raw = String(g.url ?? g.preview_url ?? "").trim();
+    if (raw && isDirectImageUrl(raw)) out.push(raw);
+  }
+  return out;
+}
+
 /** Normalize permalink to a full reddit.com URL. */
 export function normalizeRedditPermalink(
   permalink: string,
@@ -49,8 +69,13 @@ export function mapRedditApisPost(post: RedditApisPost): RedditListingPost | nul
   );
   const mediaUrl = resolveRedditApisMediaUrl(post);
   const linkOrPermalink = mediaUrl || permalink;
+  const galleryFirst = galleryUrlsFromRedditApisPost(post, 1)[0];
   const imageUrl =
-    mediaUrl && isDirectImageUrl(mediaUrl) ? mediaUrl : undefined;
+    mediaUrl && isDirectImageUrl(mediaUrl)
+      ? mediaUrl
+      : galleryFirst
+        ? galleryFirst
+        : undefined;
   const numComments = Number(post.comments);
   const score = Number(post.score);
   const createdUtc = Number(post.created_utc);

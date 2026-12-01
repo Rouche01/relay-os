@@ -13,6 +13,17 @@ export interface RedditApisCrosspostOrigin {
   subreddit?: string;
 }
 
+/** One slide from redditapis `gallery_images` (listing / post-by-id). */
+export interface RedditApisGalleryImage {
+  id?: string;
+  /** Direct `i.redd.it` (or largest preview) when Reddit names a type. */
+  url?: string;
+  preview_url?: string;
+  width?: number;
+  height?: number;
+  caption?: string | null;
+}
+
 export interface RedditApisPost {
   id?: string;
   name?: string;
@@ -34,6 +45,10 @@ export interface RedditApisPost {
   is_self?: boolean;
   is_crosspost?: boolean;
   crosspost_origin?: RedditApisCrosspostOrigin | null;
+  /** True for multi-image gallery posts when the API says so. */
+  is_gallery?: boolean | null;
+  /** Gallery slides in display order (`null` when not a gallery). */
+  gallery_images?: RedditApisGalleryImage[] | null;
 }
 
 export interface RedditApisPostsResponse {

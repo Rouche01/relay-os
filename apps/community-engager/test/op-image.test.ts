@@ -114,6 +114,7 @@ describe("resolveOpImageUrlsAsync gallery", () => {
       },
       {
         maxImages: 5,
+        forceWwwJson: true,
         fetchImpl: async () =>
           new Response(
             JSON.stringify([
@@ -171,6 +172,7 @@ describe("resolveOpImageUrlsAsync gallery", () => {
       { threadUrl: "https://www.reddit.com/r/x/comments/zz99/t/" },
       {
         maxImages: 2,
+        forceWwwJson: true,
         fetchImpl: async () =>
           new Response(
             JSON.stringify([
@@ -217,6 +219,73 @@ describe("resolveOpImageUrlsAsync gallery", () => {
       "https://i.redd.it/1.jpg",
       "https://i.redd.it/2.jpg",
     ]);
+  });
+
+  it("prefers redditapis gallery_images and never calls www when keyed", async () => {
+    let wwwHits = 0;
+    const urls = await resolveGalleryImagesViaCommentsJson(
+      {
+        postUrl: "https://www.reddit.com/gallery/gal99",
+        threadUrl: "https://www.reddit.com/r/fashion/comments/gal99/fit/",
+      },
+      {
+        maxImages: 5,
+        redditApis: {
+          apiKey: "test-key",
+          baseUrl: "https://api.redditapis.com",
+          configured: true,
+        },
+        fetchRedditApisPost: async (id) => {
+          assert.equal(id, "gal99");
+          return {
+            id,
+            is_gallery: true,
+            gallery_images: [
+              { id: "1", url: "https://i.redd.it/g1.jpg" },
+              { id: "2", url: "https://i.redd.it/g2.jpg" },
+            ],
+          };
+        },
+        fetchImpl: async () => {
+          wwwHits += 1;
+          return new Response("should not hit www", { status: 403 });
+        },
+      }
+    );
+    assert.deepEqual(urls, [
+      "https://i.redd.it/g1.jpg",
+      "https://i.redd.it/g2.jpg",
+    ]);
+    assert.equal(wwwHits, 0);
+  });
+
+  it("treats missing gallery_images as unresolved (no www fallback when keyed)", async () => {
+    let wwwHits = 0;
+    const urls = await resolveGalleryImagesViaCommentsJson(
+      {
+        postUrl: "https://www.reddit.com/gallery/empty1",
+        threadUrl: "https://www.reddit.com/r/fashion/comments/empty1/fit/",
+      },
+      {
+        redditApis: {
+          apiKey: "test-key",
+          baseUrl: "https://api.redditapis.com",
+          configured: true,
+        },
+        fetchRedditApisPost: async () => ({
+          id: "empty1",
+          is_gallery: true,
+          gallery_images: null,
+          link_url: "https://www.reddit.com/gallery/empty1",
+        }),
+        fetchImpl: async () => {
+          wwwHits += 1;
+          return new Response("[]", { status: 200 });
+        },
+      }
+    );
+    assert.deepEqual(urls, []);
+    assert.equal(wwwHits, 0);
   });
 });
 

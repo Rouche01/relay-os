@@ -1,7 +1,7 @@
 import type { RedditListingPost } from "../client.js";
 import type { RedditApisConfig } from "../config.js";
 import { mapRedditApisPosts } from "./map-post.js";
-import type { RedditApisPostsResponse } from "./types.js";
+import type { RedditApisPost, RedditApisPostsResponse } from "./types.js";
 
 export type RedditApisSort =
   | "new"
@@ -30,6 +30,14 @@ export interface RedditApisGetCommentResult {
   status: number;
   /** Present when HTTP 200 and body includes a comment node. */
   comment?: RedditApisCommentNode;
+  /** Truncated error / body text when not ok. */
+  error?: string;
+}
+
+export interface RedditApisGetPostResult {
+  status: number;
+  /** Present when HTTP 200 and body includes a post object. */
+  post?: RedditApisPost;
   /** Truncated error / body text when not ok. */
   error?: string;
 }
@@ -90,6 +98,65 @@ export class RedditApisClient {
 
     const data = (await res.json()) as RedditApisPostsResponse;
     return mapRedditApisPosts(data.posts ?? []);
+  }
+
+  /**
+   * Fetch one post by bare id (e.g. `1sgjld3`). Strips a `t3_` prefix if present.
+   * Includes `gallery_images` when the post is a gallery.
+   * @see https://docs.redditapis.com/docs/posts/post-by-id
+   */
+  async getPost(
+    idOrFullname: string,
+    opts?: { timeoutMs?: number }
+  ): Promise<RedditApisGetPostResult> {
+    const id = idOrFullname.replace(/^t3_/i, "").trim();
+    if (!id || !/^[a-z0-9]{1,16}$/i.test(id)) {
+      return {
+        status: 400,
+        error: `invalid post id: ${idOrFullname}`,
+      };
+    }
+
+    const url = `${this.base()}/api/reddit/post/${id}`;
+    const timeoutMs = opts?.timeoutMs ?? 15_000;
+    let res: Response;
+    try {
+      res = await fetch(url, {
+        headers: this.authHeaders(),
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+    } catch (err) {
+      return {
+        status: 0,
+        error: err instanceof Error ? err.message : String(err),
+      };
+    }
+
+    if (res.status === 404) {
+      return { status: 404, error: "not found (404)" };
+    }
+    if (!res.ok) {
+      const body = await res.text();
+      return {
+        status: res.status,
+        error: `HTTP ${res.status}${body ? `: ${body.slice(0, 200)}` : ""}`,
+      };
+    }
+
+    let data: { post?: RedditApisPost };
+    try {
+      data = (await res.json()) as { post?: RedditApisPost };
+    } catch (err) {
+      return {
+        status: res.status,
+        error: err instanceof Error ? err.message : "invalid JSON",
+      };
+    }
+
+    if (!data.post || typeof data.post !== "object") {
+      return { status: res.status, error: "post missing in response" };
+    }
+    return { status: res.status, post: data.post };
   }
 
   /**

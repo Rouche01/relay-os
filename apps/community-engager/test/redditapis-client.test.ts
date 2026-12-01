@@ -123,6 +123,28 @@ describe("redditapis map-post", () => {
     assert.equal(video!.imageUrl, undefined);
   });
 
+  it("sets imageUrl from first gallery_images slide when link_url is gallery hub", () => {
+    const mapped = mapRedditApisPost({
+      id: "galmap",
+      name: "t3_galmap",
+      title: "Carousel",
+      author: "op",
+      permalink: "/r/fashion/comments/galmap/carousel/",
+      link_url: "https://www.reddit.com/gallery/galmap",
+      is_gallery: true,
+      gallery_images: [
+        { id: "a", url: "https://i.redd.it/slide-a.jpg" },
+        { id: "b", url: "https://i.redd.it/slide-b.jpg" },
+      ],
+      subreddit: "fashion",
+      is_self: false,
+      created_utc: 1_700_000_000,
+    });
+    assert.ok(mapped);
+    assert.equal(mapped!.url, "https://www.reddit.com/gallery/galmap");
+    assert.equal(mapped!.imageUrl, "https://i.redd.it/slide-a.jpg");
+  });
+
   it("falls back to crosspost_origin.link_url for media + imageUrl", () => {
     const mapped = mapRedditApisPost({
       id: "xp1",
@@ -227,6 +249,36 @@ describe("RedditApisClient", () => {
         }),
       /REDDITAPIS_API_KEY/
     );
+  });
+
+  it("getPost strips t3_ and returns post with gallery_images", async () => {
+    let seenUrl = "";
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      seenUrl = String(input);
+      return new Response(
+        JSON.stringify({
+          post: {
+            id: "1sgjld3",
+            name: "t3_1sgjld3",
+            title: "Gallery fit",
+            is_gallery: true,
+            gallery_images: [{ id: "1", url: "https://i.redd.it/a.jpg" }],
+          },
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    }) as typeof fetch;
+
+    const client = new RedditApisClient({
+      apiKey: "secret",
+      baseUrl: "https://api.redditapis.com",
+      configured: true,
+    });
+    const result = await client.getPost("t3_1sgjld3");
+    assert.equal(seenUrl, "https://api.redditapis.com/api/reddit/post/1sgjld3");
+    assert.equal(result.status, 200);
+    assert.equal(result.post?.id, "1sgjld3");
+    assert.equal(result.post?.gallery_images?.[0]?.url, "https://i.redd.it/a.jpg");
   });
 
   it("getComment strips t1_ and returns comment node", async () => {
