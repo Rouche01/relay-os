@@ -1,4 +1,9 @@
 import {
+  formatLiveDraftRepairAppendix,
+  scoreLiveDraft,
+  type DraftScoreFinding,
+} from "../../eval/draft-score.js";
+import {
   createDraftLlmClient,
   draftLlmConfigured,
   generateDraftViaLlm,
@@ -6,6 +11,7 @@ import {
   presenceForcesIntensity0,
   PRODUCT_RE,
   resolveDraftLlmProvider,
+  type ParsedDraftJson,
 } from "./draft-llm.js";
 import {
   buildDraftMediaEvidence,
@@ -26,8 +32,10 @@ import type {
   DraftProvider,
   PromoIntensity,
 } from "../../types.js";
+import { engageKindOf } from "../../types.js";
 import { FIXTURE_THREADS } from "../../fixtures/threads.js";
 import { buildJobUtm } from "../execute/utm.js";
+import type { LlmClient } from "@relay/llm";
 
 export { stripEmDashes } from "./strip-em-dashes.js";
 export type { DraftMediaEvidence } from "./media-evidence.js";
@@ -227,21 +235,24 @@ export async function draftReply(
           subreddit: draft.subreddit,
         };
       }
+      const finalized = await finalizeLlmDraftWithQualityGate({
+        draft,
+        llm,
+        provider,
+        draftModel,
+        forceIntensity0,
+        lpBaseUrl,
+        playbook,
+        presenceLane,
+        memoryBlock,
+        client,
+        loadImages: async () => images,
+      });
       return {
         skipped: false,
         provider,
         media: llmMedia,
-        draft: finalizeDraft(
-          {
-            ...draft,
-            draftText: llm.draftText,
-            intensity: presenceLane ? 0 : llm.intensity,
-            status: "pending_approval",
-            draftProvider: provider,
-            draftModel,
-          },
-          { forceIntensity0, lpBaseUrl, playbook }
-        ),
+        draft: finalized,
       };
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
@@ -285,21 +296,28 @@ export async function draftReply(
         mediaLed: false,
       });
 
+  const stubDraft = finalizeDraft(
+    {
+      ...draft,
+      draftText: text,
+      intensity: forceIntensity0 ? 0 : intensity,
+      status: "pending_approval",
+      draftProvider: "stub",
+      draftModel: "stub",
+    },
+    { forceIntensity0, lpBaseUrl, playbook }
+  );
+  const stubScored = scoreLiveDraft({
+    draftText: stubDraft.draftText,
+    title: stubDraft.threadTitle,
+    opText: stubDraft.opText,
+    kind: engageKindOf(stubDraft),
+  });
   return {
     skipped: false,
     provider: "stub",
     media,
-    draft: finalizeDraft(
-      {
-        ...draft,
-        draftText: text,
-        intensity: forceIntensity0 ? 0 : intensity,
-        status: "pending_approval",
-        draftProvider: "stub",
-        draftModel: "stub",
-      },
-      { forceIntensity0, lpBaseUrl, playbook }
-    ),
+    draft: attachDraftQualityFindings(stubDraft, stubScored.findings),
   };
 }
 
@@ -339,6 +357,108 @@ function finalizeDraft(
     ...clamped,
     draftText: stripEmDashes(clamped.draftText),
   };
+}
+
+function attachDraftQualityFindings(
+  draft: CommunityDraft,
+  findings: DraftScoreFinding[]
+): CommunityDraft {
+  if (!findings.length) {
+    const { draftQualityFindings: _drop, ...rest } = draft;
+    return rest;
+  }
+  return { ...draft, draftQualityFindings: findings };
+}
+
+/**
+ * Finalize LLM draft, score voice/grounding, optionally repair once, re-score.
+ * Residual findings stay on the draft for HITL details (notify-only still proceeds).
+ */
+export async function finalizeLlmDraftWithQualityGate(input: {
+  draft: CommunityDraft;
+  llm: ParsedDraftJson;
+  provider: DraftProvider;
+  draftModel: string;
+  forceIntensity0: boolean;
+  lpBaseUrl: string;
+  playbook: SubredditPlaybook;
+  presenceLane: boolean;
+  memoryBlock?: string;
+  client: LlmClient;
+  loadImages?: typeof loadDraftOpImages;
+}): Promise<CommunityDraft> {
+  const finOpts = {
+    forceIntensity0: input.forceIntensity0,
+    lpBaseUrl: input.lpBaseUrl,
+    playbook: input.playbook,
+  };
+
+  let working = finalizeDraft(
+    {
+      ...input.draft,
+      draftText: input.llm.draftText,
+      intensity: input.presenceLane ? 0 : input.llm.intensity,
+      status: "pending_approval",
+      draftProvider: input.provider,
+      draftModel: input.draftModel,
+    },
+    finOpts
+  );
+
+  let scored = scoreLiveDraft({
+    draftText: working.draftText,
+    title: working.threadTitle,
+    opText: working.opText,
+    kind: engageKindOf(working),
+  });
+
+  if (scored.hardFails.length > 0) {
+    const repairAppendix = formatLiveDraftRepairAppendix(scored.hardFails);
+    console.warn(
+      `[draft:quality] hard fails (${scored.hardFails
+        .map((f) => f.id)
+        .join(",")}); one repair retry`
+    );
+    try {
+      const repaired = await generateDraftViaLlm({
+        draft: input.draft,
+        memoryBlock: input.memoryBlock,
+        client: input.client,
+        warmupActive: input.forceIntensity0,
+        lpBaseUrl: input.lpBaseUrl,
+        playbook: input.playbook,
+        loadImages: input.loadImages,
+        repairAppendix,
+      });
+      working = finalizeDraft(
+        {
+          ...input.draft,
+          draftText: repaired.draftText,
+          intensity: input.presenceLane ? 0 : repaired.intensity,
+          status: "pending_approval",
+          draftProvider: input.provider,
+          draftModel:
+            typeof repaired.model === "string" && repaired.model.trim()
+              ? repaired.model.trim()
+              : input.draftModel,
+        },
+        finOpts
+      );
+      scored = scoreLiveDraft({
+        draftText: working.draftText,
+        title: working.threadTitle,
+        opText: working.opText,
+        kind: engageKindOf(working),
+      });
+    } catch (err) {
+      console.warn(
+        `[draft:quality] repair retry failed; keeping first draft:`,
+        err instanceof Error ? err.message : err
+      );
+    }
+  }
+
+  return attachDraftQualityFindings(working, scored.findings);
 }
 /**
  * Hard clamp for warmup: intensity 0 and no GoStylens mention.

@@ -158,6 +158,15 @@ export interface CommunityDraft {
   draftProvider?: DraftProvider;
   /** Versioned model id (e.g. gemini-2.5-flash) or "stub". */
   draftModel?: string;
+  /**
+   * Live voice/grounding heuristic findings after draft finalize (+ optional repair).
+   * Surfaced on HITL details; does not block notify-only proceed.
+   */
+  draftQualityFindings?: Array<{
+    id: string;
+    severity: "fail" | "warn";
+    message: string;
+  }>;
 }
 
 /**

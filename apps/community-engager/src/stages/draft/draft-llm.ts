@@ -27,6 +27,7 @@ import {
 } from "./media-evidence.js";
 import { loadDraftOpImages, type FetchedOpImage } from "./op-image.js";
 import { inferOpMedia } from "./op-media.js";
+import { formatLiveBanPhrasesForPrompt } from "../../eval/draft-score.js";
 import {
   DISCLOSURE_RE,
   normalizeLpBase,
@@ -42,12 +43,11 @@ const HELP_VOICE_FALLBACK: string[] = [
   "- Open by engaging the actual ask (quote or paraphrase one concrete detail from title/body).",
   "- One main suggestion OR one clear take. Optionally one short follow-up question only when something real is missing (fit, rise, budget, dressiness).",
   "- 2-5 short sentences. Contractions are fine (I'd / you're / that's).",
-  "- Ban AI/coach/retail tells: numbered frameworks (1) 2) 3)), \"Hey -\", \"Happy to help/unpack\",",
-  "  \"simple approach\", \"game changer\", \"I'd love to\", \"feel free to\", \"as an AI\",",
-  "  \"great question\", \"From the pic/pics, yeah\", \"you'd want\", \"check out X or Y\",",
-  "  polished catalog copy, semicolon-stacked brand pitches, forced coach closers after a full answer,",
-  "  bullet templates, and generic capsule/wardrobe sermons that fit any post.",
+  `- Ban AI/coach/retail tells (never use): ${formatLiveBanPhrasesForPrompt()},`,
+  "  numbered frameworks (1) 2) 3)), polished catalog copy, semicolon-stacked brand pitches,",
+  "  forced coach closers after a full answer, bullet templates, and generic capsule/wardrobe sermons.",
   "- Em dashes and en dashes: never. Prefer commas, periods, or parentheses.",
+  "- Ground in THIS thread: reuse 2–3 concrete words or details from the title/OP (not generic advice that fits any post).",
   "- No markdown headings, no hashtags, no emoji stacks.",
   "",
 ];
@@ -61,10 +61,9 @@ const PRESENCE_VOICE_FALLBACK: string[] = [
   "  building a wardrobe, elevating the look, dressing up/down frameworks, \"if you're building…\".",
   "- A tip is rare; only when OP clearly asked for feedback. Never unsolicited advice on a flex/OOTD post.",
   "- Optional light humor is OK if it lands clean; never mean-spirited roast of OP.",
-  "- Do not open with \"Great question\", \"Happy to help\", \"From the pic\", \"Love this\", or coach frameworks.",
-  "- Ban AI/retail tells: numbered lists, \"game changer\", \"feel free to\", \"you'd want\", \"check out X\",",
-  "  bullet templates, capsule sermons, polished catalog copy.",
+  `- Ban AI/coach/retail tells (never use): ${formatLiveBanPhrasesForPrompt()}.`,
   "- Em dashes and en dashes: never. Prefer commas, periods, or parentheses.",
+  "- Name 1–2 concrete details from the title/OP or visible outfit so it is clearly about THIS post.",
   "- No markdown headings, no hashtags, no emoji stacks, no links.",
   "",
 ];
@@ -270,6 +269,8 @@ export function buildDraftPrompt(
     includeArchetypeOverlay?: boolean;
     /** Kill switch override; default from getCommunityConfig().draft.personaEnabled. */
     personaEnabled?: boolean;
+    /** Appended after memory for one-shot quality repair retries. */
+    repairAppendix?: string;
   }
 ): string {
   const { opText, memorySection, mediaSection } = sharedThreadContext(
@@ -310,12 +311,11 @@ export function buildDraftPrompt(
       ? [
           "Voice (required):",
           "- Follow the persona stance, judgment, and rhythm above.",
-          "- Ban AI/coach/retail tells: numbered frameworks (1) 2) 3)), \"Hey -\", \"Happy to help/unpack\",",
-          "  \"simple approach\", \"game changer\", \"I'd love to\", \"feel free to\", \"as an AI\",",
-          "  \"great question\", \"From the pic/pics, yeah\", \"you'd want\", \"check out X or Y\",",
-          "  polished catalog copy, semicolon-stacked brand pitches, forced coach closers after a full answer,",
-          "  bullet templates, and generic capsule/wardrobe sermons that fit any post.",
+          `- Ban AI/coach/retail tells (never use): ${formatLiveBanPhrasesForPrompt()},`,
+          "  numbered frameworks (1) 2) 3)), polished catalog copy, semicolon-stacked brand pitches,",
+          "  forced coach closers, bullet templates, and generic capsule/wardrobe sermons.",
           "- Em dashes and en dashes: never. Prefer commas, periods, or parentheses.",
+          "- Ground in THIS thread: reuse 2–3 concrete words or details from the title/OP.",
           "- No markdown headings, no hashtags, no emoji stacks.",
           "",
         ]
@@ -368,6 +368,7 @@ export function buildDraftPrompt(
     "",
     "Content rules:",
     "- Answer *this* thread only; ground every tip in the title, body, and attached image when present.",
+    "- Reuse 2–3 concrete words or details from the title/OP so overlap with the thread is obvious.",
     opts?.imageAttached
       ? "- The image is attached; treat it as primary evidence. Do not answer the title in the abstract while ignoring what they showed."
       : "- If the body is empty/thin and the title refers to specific items/photos, do not invent those items.",
@@ -384,6 +385,7 @@ export function buildDraftPrompt(
         : "(no body; use the title, and respect PHOTO / MEDIA CONSTRAINT if present)"),
     "",
     memorySection,
+    ...(opts?.repairAppendix?.trim() ? [opts.repairAppendix.trim()] : []),
   ].join("\n");
 }
 
@@ -401,6 +403,8 @@ export function buildPresenceDraftPrompt(
     /** Override presence persona pack (tests / config). */
     persona?: LanePersona | null;
     personaEnabled?: boolean;
+    /** Appended after memory for one-shot quality repair retries. */
+    repairAppendix?: string;
   }
 ): string {
   const { opText, memorySection, mediaSection } = sharedThreadContext(
@@ -431,10 +435,9 @@ export function buildPresenceDraftPrompt(
           "- Follow the persona stance, judgment, and rhythm above.",
           "- Do NOT coach. Ban stylist/systems talk: proportions, silhouette, rotation, anchor piece, mixing textures,",
           "  building a wardrobe, elevating the look, dressing up/down frameworks, \"if you're building…\".",
-          "- Do not open with \"Great question\", \"Happy to help\", \"From the pic\", \"Love this\", or coach frameworks.",
-          "- Ban AI/retail tells: numbered lists, \"game changer\", \"feel free to\", \"you'd want\", \"check out X\",",
-          "  bullet templates, capsule sermons, polished catalog copy.",
+          `- Ban AI/coach/retail tells (never use): ${formatLiveBanPhrasesForPrompt()}.`,
           "- Em dashes and en dashes: never. Prefer commas, periods, or parentheses.",
+          "- Name 1–2 concrete details from the title/OP or visible outfit so it is clearly about THIS post.",
           "- No markdown headings, no hashtags, no emoji stacks, no links.",
           "",
         ]
@@ -468,6 +471,7 @@ export function buildPresenceDraftPrompt(
     ...mediaSection,
     "Content rules:",
     "- React to *this* thread only; ground the comment in the title, body, and attached image when present.",
+    "- Reuse 1–2 concrete words or details from the title/OP so the comment is clearly about THIS post.",
     opts?.imageAttached
       ? "- The image is attached; name something visible you like. Do not ignore the outfit for abstract fashion theory."
       : "- If the body is thin and they posted a photo, keep it light from the title vibe; do not invent garments.",
@@ -484,6 +488,7 @@ export function buildPresenceDraftPrompt(
         : "(no body; use the title, and respect PHOTO / MEDIA CONSTRAINT if present)"),
     "",
     memorySection,
+    ...(opts?.repairAppendix?.trim() ? [opts.repairAppendix.trim()] : []),
   ].join("\n");
 }
 
@@ -500,6 +505,7 @@ export function buildDraftPromptForKind(
     persona?: LanePersona | null;
     includeArchetypeOverlay?: boolean;
     personaEnabled?: boolean;
+    repairAppendix?: string;
   }
 ): string {
   if (presenceForcesIntensity0(draft)) {
@@ -509,6 +515,7 @@ export function buildDraftPromptForKind(
       imageCount: opts?.imageCount,
       persona: opts?.persona,
       personaEnabled: opts?.personaEnabled,
+      repairAppendix: opts?.repairAppendix,
     });
   }
   return buildDraftPrompt(draft, memoryBlock, opts);
@@ -588,6 +595,8 @@ export async function generateDraftViaLlm(input: {
   loadImage?: (
     draft: Pick<CommunityDraft, "postUrl" | "threadUrl" | "imageUrl">
   ) => Promise<FetchedOpImage | null>;
+  /** One-shot quality repair appendix (appended to the user prompt). */
+  repairAppendix?: string;
 }): Promise<ParsedDraftJson> {
   const presenceLane = presenceForcesIntensity0(input.draft);
   const loadImages =
@@ -630,6 +639,9 @@ export async function generateDraftViaLlm(input: {
     playbook: input.playbook,
     imageAttached,
     imageCount,
+    ...(input.repairAppendix?.trim()
+      ? { repairAppendix: input.repairAppendix.trim() }
+      : {}),
   });
 
   const content: string | LlmContentPart[] = imageAttached

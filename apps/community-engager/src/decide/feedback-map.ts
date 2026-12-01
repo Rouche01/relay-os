@@ -91,6 +91,22 @@ export function draftToFeedbackContext(
     });
   }
 
+  const quality = draft.draftQualityFindings ?? [];
+  if (quality.length) {
+    const hard = quality.filter((f) => f.severity === "fail");
+    const soft = quality.filter((f) => f.severity === "warn");
+    const bits = [
+      ...hard.map((f) => f.id),
+      ...soft.map((f) => f.id),
+    ].slice(0, 4);
+    details.push({
+      label: "Draft quality",
+      value: bits.length
+        ? `${hard.length ? "check" : "note"}: ${bits.join(", ")}`
+        : "heuristic findings",
+    });
+  }
+
   return {
     subjectId: draft.id,
     title: draft.threadTitle,

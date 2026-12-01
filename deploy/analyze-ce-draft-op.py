@@ -23,7 +23,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 
-# Mirrors apps/community-engager/src/eval/draft-score.ts (keep in sync loosely).
+# Mirrors apps/community-engager/src/eval/draft-score.ts
+# (SHARED_AI_TELL_PHRASES, PERSONA_COACH_TELL_PHRASES, GENERIC_FILLER_PHRASES,
+#  DRAFT_GROUNDING_STOPWORDS, scoreLiveDraft). Keep phrase lists in sync.
 SHARED_AI_TELL_PHRASES = [
     "from the pic, yeah",
     "from the pics, yeah",

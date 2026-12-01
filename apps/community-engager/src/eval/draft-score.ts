@@ -34,6 +34,96 @@ export const PERSONA_COACH_TELL_PHRASES = [
   "in my experience as",
 ] as const;
 
+/** Soft filler / hedge phrases — warn only on live drafts (keep in sync with analyze-ce-draft-op.py). */
+export const GENERIC_FILLER_PHRASES = [
+  "pick one priority",
+  "keeping this help-first",
+  "based on past feedback",
+  "once that's clear, the next piece is easier",
+  "i can't see the photo",
+  "i can't see the photos",
+  "can't see the photos",
+  "without knowing",
+  "hard to say without",
+] as const;
+
+/** Stopwords for OP token overlap (mirrors deploy/analyze-ce-draft-op.py). */
+export const DRAFT_GROUNDING_STOPWORDS = new Set([
+  "about",
+  "after",
+  "again",
+  "being",
+  "could",
+  "doing",
+  "every",
+  "from",
+  "have",
+  "here",
+  "into",
+  "just",
+  "like",
+  "look",
+  "more",
+  "most",
+  "much",
+  "need",
+  "only",
+  "other",
+  "over",
+  "same",
+  "should",
+  "some",
+  "such",
+  "than",
+  "that",
+  "their",
+  "them",
+  "then",
+  "there",
+  "these",
+  "they",
+  "this",
+  "those",
+  "through",
+  "under",
+  "very",
+  "want",
+  "what",
+  "when",
+  "where",
+  "which",
+  "while",
+  "with",
+  "would",
+  "your",
+  "youre",
+  "really",
+  "also",
+  "been",
+  "were",
+  "will",
+  "dont",
+  "does",
+  "didnt",
+  "https",
+  "http",
+  "www",
+  "reddit",
+  "comment",
+  "comments",
+  "post",
+  "thread",
+]);
+
+/** Finding ids that trigger one LLM repair retry on the live draft path. */
+export const LIVE_DRAFT_HARD_FAIL_IDS = new Set([
+  "em_dash",
+  "ai_tell",
+  "coach_tell",
+  "no_grounding",
+  "weak_grounding",
+]);
+
 export type DraftScoreSeverity = "fail" | "warn";
 
 export interface DraftScoreFinding {
@@ -47,6 +137,13 @@ export interface DraftScoreResult {
   findings: DraftScoreFinding[];
 }
 
+export interface LiveDraftScoreResult extends DraftScoreResult {
+  /** Subset of findings that should trigger a one-shot LLM repair. */
+  hardFails: DraftScoreFinding[];
+  /** OP token overlap ratio (0 when no significant OP tokens). */
+  overlap: number;
+}
+
 function hasEmOrEnDash(text: string): boolean {
   return /[—–]/.test(text);
 }
@@ -54,6 +151,32 @@ function hasEmOrEnDash(text: string): boolean {
 function phraseHits(text: string, phrases: readonly string[]): string[] {
   const lower = text.toLowerCase();
   return phrases.filter((p) => lower.includes(p.toLowerCase()));
+}
+
+/** Significant content tokens from title+OP for grounding overlap. */
+export function significantTokens(text: string, limit = 24): string[] {
+  const counts = new Map<string, number>();
+  for (const m of text.toLowerCase().matchAll(/[a-z0-9']{4,}/g)) {
+    const w = m[0]!;
+    if (DRAFT_GROUNDING_STOPWORDS.has(w) || /^\d+$/.test(w)) continue;
+    counts.set(w, (counts.get(w) ?? 0) + 1);
+  }
+  return [...counts.keys()]
+    .sort(
+      (a, b) =>
+        b.length - a.length || (counts.get(b) ?? 0) - (counts.get(a) ?? 0) || a.localeCompare(b)
+    )
+    .slice(0, Math.max(0, limit));
+}
+
+/** Ban phrases for prompts — shared AI tells + coach tells. */
+export function formatLiveBanPhrasesForPrompt(): string {
+  const phrases = [...SHARED_AI_TELL_PHRASES, ...PERSONA_COACH_TELL_PHRASES];
+  // Keep em/en dashes out of the prompt text itself (voice rule forbids them);
+  // scorer still matches the real dash forms via SHARED_AI_TELL_PHRASES.
+  return phrases
+    .map((p) => `"${p.replace(/[—–]/g, "-")}"`)
+    .join(", ");
 }
 
 function groundingHits(text: string, tokens: readonly string[]): string[] {
@@ -144,4 +267,107 @@ export function scoreDraft(
 
   const ok = !findings.some((f) => f.severity === "fail");
   return { ok, findings };
+}
+
+/**
+ * OP-aware live draft checks (mirrors deploy/analyze-ce-draft-op.py loosely).
+ * Used after finalizeDraft / stripEmDashes to decide one-shot LLM repair + HITL warns.
+ */
+export function scoreLiveDraft(input: {
+  draftText: string;
+  title?: string;
+  opText?: string;
+  kind?: string;
+}): LiveDraftScoreResult {
+  const findings: DraftScoreFinding[] = [];
+  const text = input.draftText ?? "";
+  const kind = (input.kind ?? "help").toLowerCase();
+
+  if (hasEmOrEnDash(text)) {
+    findings.push({
+      id: "em_dash",
+      severity: "fail",
+      message: "draft contains em/en dashes",
+    });
+  }
+
+  const ai = phraseHits(text, SHARED_AI_TELL_PHRASES);
+  if (ai.length) {
+    findings.push({
+      id: "ai_tell",
+      severity: "fail",
+      message: ai.join(", "),
+    });
+  }
+
+  const coach = phraseHits(text, PERSONA_COACH_TELL_PHRASES);
+  if (coach.length) {
+    findings.push({
+      id: "coach_tell",
+      severity: "fail",
+      message: coach.join(", "),
+    });
+  }
+
+  const filler = phraseHits(text, GENERIC_FILLER_PHRASES);
+  if (filler.length) {
+    findings.push({
+      id: "generic_filler",
+      severity: "warn",
+      message: filler.join(", "),
+    });
+  }
+
+  const tokens = significantTokens(
+    `${input.title ?? ""}\n${input.opText ?? ""}`
+  );
+  const lower = text.toLowerCase();
+  const grounded = tokens.filter((t) => lower.includes(t));
+  const overlap = tokens.length ? grounded.length / tokens.length : 0;
+  if (tokens.length && grounded.length === 0) {
+    findings.push({
+      id: "no_grounding",
+      severity: "fail",
+      message: `no overlap with OP tokens (${tokens.slice(0, 8).join(", ")})`,
+    });
+  } else if (tokens.length && overlap < 0.08 && text.length > 80) {
+    findings.push({
+      id: "weak_grounding",
+      severity: "fail",
+      message: `overlap=${overlap.toFixed(2)} hits=${grounded.slice(0, 6).join(",")}`,
+    });
+  }
+
+  const sentences = approxSentenceCount(text);
+  const presence = kind === "presence";
+  const minSentences = presence ? 1 : 2;
+  const maxSentences = presence ? 3 : 5;
+  if (sentences < minSentences || sentences > maxSentences) {
+    findings.push({
+      id: "length",
+      severity: "warn",
+      message: `sentence count ${sentences} outside soft ${minSentences}–${maxSentences} band`,
+    });
+  }
+
+  const hardFails = findings.filter((f) => LIVE_DRAFT_HARD_FAIL_IDS.has(f.id));
+  const ok = hardFails.length === 0;
+  return { ok, findings, hardFails, overlap };
+}
+
+/** Repair appendix appended to a one-shot LLM retry. */
+export function formatLiveDraftRepairAppendix(
+  hardFails: readonly DraftScoreFinding[]
+): string {
+  if (!hardFails.length) return "";
+  const lines = [
+    "",
+    "REPAIR (required — previous draft failed quality checks):",
+    ...hardFails.map((f) => `- Fix ${f.id}: ${f.message}`),
+    "- Never use em dashes or en dashes.",
+    "- Drop banned AI/coach phrases entirely.",
+    "- Reuse 2–3 concrete words or details from the thread title/OP body so the reply is clearly about THIS post.",
+    "- Keep the same JSON schema (draftText, intensity, optional rationale).",
+  ];
+  return lines.join("\n");
 }

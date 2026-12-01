@@ -219,8 +219,9 @@ describe("buildDraftPrompt", () => {
     assert.match(prompt, /Em dashes and en dashes: never/);
     assert.doesNotMatch(prompt, /almost never/);
     assert.doesNotMatch(prompt, /—/);
-    assert.match(prompt, /From the pic\/pics, yeah/);
-    assert.match(prompt, /check out X or Y/);
+    assert.match(prompt, /from the pic, yeah/i);
+    assert.match(prompt, /"check out"/i);
+    assert.match(prompt, /reuse 2–3 concrete words|Ground in THIS thread/i);
     assert.match(prompt, /Do not mention GoStylens/);
     assert.match(prompt, /mention by name only/);
     assert.match(prompt, /founder disclosure/);
