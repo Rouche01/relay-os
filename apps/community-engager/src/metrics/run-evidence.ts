@@ -3,9 +3,13 @@ import type {
   EngageKind,
   PromoIntensity,
 } from "../types.js";
+import type {
+  ImageFailReason,
+} from "../stages/draft/media-evidence.js";
+import type { OpMediaKind } from "../stages/draft/op-media.js";
 import type { ScoutReport } from "../stages/scout/scout-report.js";
 
-export type { DraftProvider, EngageKind };
+export type { DraftProvider, EngageKind, ImageFailReason, OpMediaKind };
 
 /** Parent-run session stage evidence. */
 export interface SessionEvidence {
@@ -68,6 +72,14 @@ export interface DraftEvidence {
   /** Daily cadence remaining slots at draft time. */
   cadenceHelpRemaining?: number;
   cadencePromoRemaining?: number;
+  /** Detected OP media kind (photo/gallery/video/none). */
+  opMediaKind?: OpMediaKind;
+  /** True when at least one OP image was attached to the multimodal LLM call. */
+  imageAttached?: boolean;
+  /** Number of OP images attached (0 when text-only). */
+  imageCount?: number;
+  /** Why pixels were missing when media was expected / load failed. */
+  imageFailReason?: ImageFailReason;
 }
 
 const PREVIEW_MAX = 140;

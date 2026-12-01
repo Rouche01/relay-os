@@ -32,6 +32,10 @@ import type { ComputerRunSession } from "./reddit/write/computer-run-session.js"
 import { draftToFeedbackContext } from "./decide/feedback-map.js";
 import { applyWarmupClamp, draftReply } from "./stages/draft/drafter.js";
 import {
+  buildDraftMediaEvidence,
+  type DraftMediaEvidence,
+} from "./stages/draft/media-evidence.js";
+import {
   formatPromoRatioLog,
   readPromoLedger,
   recordPromoLedgerPost,
@@ -2968,6 +2972,7 @@ export class CommunityEngagerController implements AppController {
     };
     let drafted: CommunityDraft;
     let provider: DraftProvider = "stub";
+    let draftMedia: DraftMediaEvidence | undefined;
     // Create-lane already remodeled title+body in the parent create stage.
     if (draftKind === "create" && top.draftText?.trim()) {
       drafted = {
@@ -2978,6 +2983,11 @@ export class CommunityEngagerController implements AppController {
         draftModel: top.draftModel ?? "stub",
       };
       provider = drafted.draftProvider ?? "stub";
+      draftMedia = buildDraftMediaEvidence({
+        draft: top,
+        imageCount: 0,
+        loadSkipped: true,
+      });
       console.log("[draft] create lane — keeping remodeled body (skip reply LLM)");
     } else if (engine?.type === "llm") {
       const result = await engine.execute({
@@ -2999,10 +3009,15 @@ export class CommunityEngagerController implements AppController {
       ) {
         provider = engineProvider;
       }
+      const mediaData = result.data.media as DraftMediaEvidence | undefined;
+      if (mediaData && typeof mediaData.opMediaKind === "string") {
+        draftMedia = mediaData;
+      }
     } else {
       const outcome = await draftReply(top, draftOverrides);
       drafted = outcome.draft;
       provider = outcome.provider;
+      draftMedia = outcome.media;
     }
     // Prefer fields stamped on the draft payload (source of truth for HITL/store).
     if (drafted.draftProvider) {
@@ -3032,6 +3047,13 @@ export class CommunityEngagerController implements AppController {
     const draftModel = drafted.draftModel;
     const draftedKind = engageKindOf(drafted);
     const laneScore = draftScoreSummary(drafted);
+    if (!draftMedia) {
+      draftMedia = buildDraftMediaEvidence({
+        draft: drafted,
+        imageCount: 0,
+        loadSkipped: true,
+      });
+    }
     const draftEvidence: DraftEvidence = {
       id: drafted.id,
       subreddit: drafted.subreddit,
@@ -3052,6 +3074,12 @@ export class CommunityEngagerController implements AppController {
       promoRatio: promo.currentRatio,
       cadenceHelpRemaining: cadence.helpRemaining,
       cadencePromoRemaining: cadence.promoRemaining,
+      opMediaKind: draftMedia.opMediaKind,
+      imageAttached: draftMedia.imageAttached,
+      imageCount: draftMedia.imageCount,
+      ...(draftMedia.imageFailReason
+        ? { imageFailReason: draftMedia.imageFailReason }
+        : {}),
       ...(preview ? { preview } : {}),
     };
     ctx.stageResults = {
@@ -3062,6 +3090,11 @@ export class CommunityEngagerController implements AppController {
       `[draft] pending_approval id=${drafted.id} kind=${draftedKind} intensity=${drafted.intensity} provider=${provider}` +
         (draftModel ? ` model=${draftModel}` : "") +
         ` chars=${drafted.draftText.length}` +
+        ` media=${draftMedia.opMediaKind}` +
+        ` attached=${draftMedia.imageAttached ? draftMedia.imageCount : 0}` +
+        (draftMedia.imageFailReason
+          ? ` imageFail=${draftMedia.imageFailReason}`
+          : "") +
         (forceIntensity0 ? " helpOnly=1" : "") +
         (promo.warnPromo ? " promoWarn=1" : "")
     );

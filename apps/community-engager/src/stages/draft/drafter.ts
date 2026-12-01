@@ -8,6 +8,10 @@ import {
   resolveDraftLlmProvider,
 } from "./draft-llm.js";
 import {
+  buildDraftMediaEvidence,
+  type DraftMediaEvidence,
+} from "./media-evidence.js";
+import {
   clampIntensityToPlaybook,
   DEFAULT_PLAYBOOK,
   type SubredditPlaybook,
@@ -25,10 +29,13 @@ import { FIXTURE_THREADS } from "../../fixtures/threads.js";
 import { buildJobUtm } from "../execute/utm.js";
 
 export { stripEmDashes } from "./strip-em-dashes.js";
+export type { DraftMediaEvidence } from "./media-evidence.js";
 
 export interface DraftReplyOutcome {
   draft: CommunityDraft;
   provider: DraftProvider;
+  /** Detect vs attach — always set for durable run evidence. */
+  media: DraftMediaEvidence;
 }
 
 export interface DraftReplyOptions {
@@ -102,8 +109,17 @@ export async function draftReply(
         typeof llm.model === "string" && llm.model.trim()
           ? llm.model.trim()
           : provider;
+      const media: DraftMediaEvidence = {
+        opMediaKind: llm.opMediaKind ?? "none",
+        imageAttached: Boolean(llm.imageAttached),
+        imageCount: llm.imageCount ?? 0,
+        ...(llm.imageFailReason
+          ? { imageFailReason: llm.imageFailReason }
+          : {}),
+      };
       return {
         provider,
+        media,
         draft: finalizeDraft(
           {
             ...draft,
@@ -143,8 +159,16 @@ export async function draftReply(
           mediaLed: Boolean(draft.opMediaHint),
         }));
 
+  // Stub / text-override path does not fetch OP pixels; classify detect only.
+  const media = buildDraftMediaEvidence({
+    draft,
+    imageCount: 0,
+    loadSkipped: true,
+  });
+
   return {
     provider: "stub",
+    media,
     draft: finalizeDraft(
       {
         ...draft,

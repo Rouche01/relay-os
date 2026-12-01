@@ -85,7 +85,11 @@ export function createLlmDraftEngine(): ExecutionEngine {
       const outcome = await draftReply(draft, overrides);
       return {
         success: true,
-        data: { draft: outcome.draft, provider: outcome.provider },
+        data: {
+          draft: outcome.draft,
+          provider: outcome.provider,
+          media: outcome.media,
+        },
       };
     },
     async healthCheck() {

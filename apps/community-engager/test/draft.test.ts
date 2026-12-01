@@ -381,11 +381,82 @@ describe("generateDraftViaLlm", () => {
     const parsed = await generateDraftViaLlm({
       draft: draft(),
       client: fake,
+      loadImages: async () => [],
     });
     assert.equal(parsed.provider, "anthropic");
     assert.equal(parsed.model, "claude-sonnet-4-5");
     assert.match(parsed.draftText, /shirts you already named/);
     assert.equal(parsed.intensity, 0);
+    assert.equal(parsed.opMediaKind, "none");
+    assert.equal(parsed.imageAttached, false);
+    assert.equal(parsed.imageCount, 0);
+    assert.equal(parsed.imageFailReason, undefined);
+  });
+
+  it("records attach evidence when loadImages returns pixels", async () => {
+    const fake: LlmClient = {
+      provider: "gemini",
+      async completeJson() {
+        return {
+          text: JSON.stringify({
+            draftText: "Navy trousers work if the shoes stay sharp.",
+            intensity: 0,
+          }),
+          provider: "gemini",
+          model: "gemini-2.5-flash",
+        };
+      },
+    };
+    const tinyPng =
+      "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+    const parsed = await generateDraftViaLlm({
+      draft: draft({
+        imageUrl: "https://i.redd.it/abc.png",
+        postUrl: "https://i.redd.it/abc.png",
+        opMediaHint: "OP included photo(s).",
+      }),
+      client: fake,
+      loadImages: async () => [
+        {
+          dataUrl: tinyPng,
+          mimeType: "image/png",
+          sourceUrl: "https://i.redd.it/abc.png",
+          bytes: 68,
+        },
+      ],
+    });
+    assert.equal(parsed.opMediaKind, "image");
+    assert.equal(parsed.imageAttached, true);
+    assert.equal(parsed.imageCount, 1);
+    assert.equal(parsed.imageFailReason, undefined);
+  });
+
+  it("records imageFailReason when media-led but load returns empty", async () => {
+    const fake: LlmClient = {
+      provider: "gemini",
+      async completeJson() {
+        return {
+          text: JSON.stringify({
+            draftText: "What's the dressiest piece in the set?",
+            intensity: 0,
+          }),
+          provider: "gemini",
+          model: "gemini-2.5-flash",
+        };
+      },
+    };
+    const parsed = await generateDraftViaLlm({
+      draft: draft({
+        postUrl: "https://www.reddit.com/gallery/abc",
+        opMediaHint: "OP included a photo gallery.",
+      }),
+      client: fake,
+      loadImages: async () => [],
+    });
+    assert.equal(parsed.opMediaKind, "gallery");
+    assert.equal(parsed.imageAttached, false);
+    assert.equal(parsed.imageCount, 0);
+    assert.equal(parsed.imageFailReason, "gallery_unresolved");
   });
 });
 
@@ -417,6 +488,9 @@ describe("draftReply stub fallback", () => {
     assert.equal(outcome.draft.status, "pending_approval");
     assert.equal(outcome.draft.draftProvider, "stub");
     assert.equal(outcome.draft.draftModel, "stub");
+    assert.equal(outcome.media.opMediaKind, "none");
+    assert.equal(outcome.media.imageAttached, false);
+    assert.equal(outcome.media.imageCount, 0);
     assert.match(outcome.draft.draftText, /I'd lean on what you already called out/);
     assert.doesNotMatch(outcome.draft.draftText, /GoStylens/);
     assert.doesNotMatch(outcome.draft.draftText, /[—–]/);
@@ -498,8 +572,10 @@ describe("buildPresenceDraftPrompt", () => {
         threadTitle: "Fit check for drinks",
       }),
       client: fake,
+      loadImages: async () => [],
     });
     assert.equal(parsed.intensity, 0);
     assert.match(parsed.draftText, /drinks/);
+    assert.equal(parsed.imageAttached, false);
   });
 });

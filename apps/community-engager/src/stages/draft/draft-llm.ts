@@ -21,6 +21,10 @@ import {
   type CommunityDraft,
   type PromoIntensity,
 } from "../../types.js";
+import {
+  buildDraftMediaEvidence,
+  type DraftMediaEvidence,
+} from "./media-evidence.js";
 import { loadDraftOpImages, type FetchedOpImage } from "./op-image.js";
 import { inferOpMedia } from "./op-media.js";
 import {
@@ -28,6 +32,8 @@ import {
   normalizeLpBase,
   PRODUCT_RE,
 } from "./soft-cta.js";
+
+export type { DraftMediaEvidence, ImageFailReason } from "./media-evidence.js";
 
 /** Static help Voice when `draft.personaEnabled` is false (kill switch). */
 const HELP_VOICE_FALLBACK: string[] = [
@@ -99,6 +105,11 @@ export interface ParsedDraftJson {
   rationale?: string;
   provider?: LlmProviderId;
   model?: string;
+  /** Detect vs attach — set by {@link generateDraftViaLlm}. */
+  opMediaKind?: DraftMediaEvidence["opMediaKind"];
+  imageAttached?: boolean;
+  imageCount?: number;
+  imageFailReason?: DraftMediaEvidence["imageFailReason"];
 }
 
 /** COMMUNITY_DRAFT_LLM=gemini|anthropic (default gemini). */
@@ -588,6 +599,7 @@ export async function generateDraftViaLlm(input: {
         }
       : loadDraftOpImages);
   let images: FetchedOpImage[] = [];
+  let loadThrew = false;
   try {
     images = await loadImages(input.draft);
     for (const img of images) {
@@ -599,14 +611,19 @@ export async function generateDraftViaLlm(input: {
       console.log(`[draft:image] gallery slides attached=${images.length}`);
     }
   } catch (err) {
+    loadThrew = true;
     console.warn(
       `[draft:image] load failed; text-only media hint:`,
       err instanceof Error ? err.message : err
     );
   }
 
-  const imageAttached = images.length > 0;
-  const imageCount = images.length;
+  const media = buildDraftMediaEvidence({
+    draft: input.draft,
+    imageCount: images.length,
+    loadThrew,
+  });
+  const { imageAttached, imageCount } = media;
   const prompt = buildDraftPromptForKind(input.draft, input.memoryBlock, {
     warmupActive: input.warmupActive || presenceLane,
     lpBaseUrl: input.lpBaseUrl,
@@ -644,6 +661,12 @@ export async function generateDraftViaLlm(input: {
     intensity: presenceLane ? 0 : parsed.intensity,
     provider: result.provider,
     model: result.model,
+    opMediaKind: media.opMediaKind,
+    imageAttached: media.imageAttached,
+    imageCount: media.imageCount,
+    ...(media.imageFailReason
+      ? { imageFailReason: media.imageFailReason }
+      : {}),
   };
 }
 
