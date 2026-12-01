@@ -141,4 +141,31 @@ describe("redditapis → listingPostsToDrafts pipeline", () => {
     assert.equal(drafts[0]!.subreddit, "femalefashionadvice");
     assert.match(drafts[0]!.threadUrl, /reddit\.com/);
   });
+
+  it("copies redditapis CDN imageUrl onto the draft for multimodal fetch", () => {
+    const posts = mapRedditApisPosts([
+      {
+        id: "imgpipe",
+        name: "t3_imgpipe",
+        title: "How do I style these for warehouse shifts?",
+        author: "op",
+        permalink: "/r/mensfashion/comments/imgpipe/style/",
+        link_url: "https://i.redd.it/warehouse.png",
+        text: "Looking for a simple system so pieces work together on long shifts.",
+        subreddit: "mensfashion",
+        comments: 2,
+        created_utc: Math.floor(Date.now() / 1000) - 3600,
+        is_self: false,
+      },
+    ]);
+    assert.equal(posts[0]!.imageUrl, "https://i.redd.it/warehouse.png");
+
+    const drafts = listingPostsToDrafts(posts, 5, {
+      playbookFor: () => DEFAULT_PLAYBOOK,
+    });
+    assert.ok(drafts.length >= 1);
+    assert.equal(drafts[0]!.imageUrl, "https://i.redd.it/warehouse.png");
+    assert.equal(drafts[0]!.postUrl, "https://i.redd.it/warehouse.png");
+    assert.ok(drafts[0]!.opMediaHint);
+  });
 });

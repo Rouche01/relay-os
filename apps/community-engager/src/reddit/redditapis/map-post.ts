@@ -1,4 +1,5 @@
 import type { RedditListingPost } from "../client.js";
+import { isDirectImageUrl } from "../listing-image.js";
 import type { RedditApisPost } from "./types.js";
 
 /** Normalize permalink to a full reddit.com URL. */
@@ -31,6 +32,8 @@ export function resolveRedditApisMediaUrl(post: RedditApisPost): string {
 /**
  * Map a redditapis listing post → shared {@link RedditListingPost}
  * (`text` → selftext, `comments` → numComments, `link_url` → media `url`).
+ * Direct CDN `link_url` also fills {@link RedditListingPost.imageUrl} so draft
+ * multimodal fetch does not depend on www listing preview JSON.
  */
 export function mapRedditApisPost(post: RedditApisPost): RedditListingPost | null {
   const id = String(post.id ?? "").trim();
@@ -46,6 +49,8 @@ export function mapRedditApisPost(post: RedditApisPost): RedditListingPost | nul
   );
   const mediaUrl = resolveRedditApisMediaUrl(post);
   const linkOrPermalink = mediaUrl || permalink;
+  const imageUrl =
+    mediaUrl && isDirectImageUrl(mediaUrl) ? mediaUrl : undefined;
   const numComments = Number(post.comments);
   const score = Number(post.score);
   const createdUtc = Number(post.created_utc);
@@ -69,6 +74,7 @@ export function mapRedditApisPost(post: RedditApisPost): RedditListingPost | nul
     numComments: Number.isFinite(numComments) ? numComments : undefined,
     score: Number.isFinite(score) ? score : undefined,
     ...(isSelf !== undefined ? { isSelf } : {}),
+    ...(imageUrl ? { imageUrl } : {}),
   };
 }
 

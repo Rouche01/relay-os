@@ -20,7 +20,8 @@ export function decodeRedditMediaUrl(raw: string): string {
     .replace(/&gt;/gi, ">");
 }
 
-function isDirectImageUrl(url: string): boolean {
+/** True for fetchable CDN / image-extension URLs (not gallery hubs). */
+export function isDirectImageUrl(url: string): boolean {
   const u = url.trim();
   if (!u || GALLERY_RE.test(u)) return false;
   return IMAGE_HOST_RE.test(u) || IMAGE_EXT_RE.test(u);

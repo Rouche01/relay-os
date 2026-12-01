@@ -49,7 +49,7 @@ describe("redditapis map-post", () => {
     assert.equal(mapRedditApisPosts([{ title: "no id" }]).length, 0);
   });
 
-  it("maps link_url to listing url and is_self=false", () => {
+  it("maps link_url to listing url, imageUrl, and is_self=false", () => {
     const mapped = mapRedditApisPost({
       id: "img1",
       name: "t3_img1",
@@ -66,11 +66,64 @@ describe("redditapis map-post", () => {
     });
     assert.ok(mapped);
     assert.equal(mapped!.url, "https://i.redd.it/abc123.jpg");
+    assert.equal(mapped!.imageUrl, "https://i.redd.it/abc123.jpg");
     assert.equal(mapped!.isSelf, false);
     assert.match(mapped!.permalink, /reddit\.com\/r\/fashion/);
   });
 
-  it("falls back to crosspost_origin.link_url for media", () => {
+  it("sets imageUrl from preview.redd.it CDN link_url", () => {
+    const mapped = mapRedditApisPost({
+      id: "prev1",
+      name: "t3_prev1",
+      title: "Outfit",
+      author: "op",
+      permalink: "/r/fashion/comments/prev1/outfit/",
+      link_url:
+        "https://preview.redd.it/xyz.jpg?width=640&format=pjpg&auto=webp",
+      subreddit: "fashion",
+      is_self: false,
+      created_utc: 1_700_000_000,
+    });
+    assert.ok(mapped);
+    assert.equal(
+      mapped!.imageUrl,
+      "https://preview.redd.it/xyz.jpg?width=640&format=pjpg&auto=webp"
+    );
+  });
+
+  it("leaves imageUrl unset for gallery and video link_url", () => {
+    const gallery = mapRedditApisPost({
+      id: "gal1",
+      name: "t3_gal1",
+      title: "Gallery fit",
+      author: "op",
+      permalink: "/r/fashion/comments/gal1/gallery/",
+      link_url: "https://www.reddit.com/gallery/gal1",
+      subreddit: "fashion",
+      is_self: false,
+      created_utc: 1_700_000_000,
+    });
+    assert.ok(gallery);
+    assert.equal(gallery!.url, "https://www.reddit.com/gallery/gal1");
+    assert.equal(gallery!.imageUrl, undefined);
+
+    const video = mapRedditApisPost({
+      id: "vid1",
+      name: "t3_vid1",
+      title: "Clip",
+      author: "op",
+      permalink: "/r/fashion/comments/vid1/clip/",
+      link_url: "https://v.redd.it/abcvid",
+      subreddit: "fashion",
+      is_self: false,
+      created_utc: 1_700_000_000,
+    });
+    assert.ok(video);
+    assert.equal(video!.url, "https://v.redd.it/abcvid");
+    assert.equal(video!.imageUrl, undefined);
+  });
+
+  it("falls back to crosspost_origin.link_url for media + imageUrl", () => {
     const mapped = mapRedditApisPost({
       id: "xp1",
       name: "t3_xp1",
@@ -91,6 +144,7 @@ describe("redditapis map-post", () => {
     });
     assert.ok(mapped);
     assert.equal(mapped!.url, "https://i.redd.it/orig.jpg");
+    assert.equal(mapped!.imageUrl, "https://i.redd.it/orig.jpg");
     assert.equal(mapped!.isSelf, false);
   });
 });
