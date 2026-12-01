@@ -10,10 +10,10 @@ todos:
     status: completed
   - id: speech-act
     content: Extend thread archetype (discussion/opinion vs advice) and steer prompts for help + presence (+ create stub/prompt)
-    status: pending
+    status: completed
   - id: tests-a
     content: Unit tests for stubs, leak filter, discussion prompt overlay; update draft tests that expect old stub text
-    status: pending
+    status: completed
   - id: admin-personas
     content: "Phase B: Admin Draft personas collection — edit/select lane packs, persist under dataDir, resolvePersona reads overrides"
     status: pending

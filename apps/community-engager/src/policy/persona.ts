@@ -10,8 +10,26 @@ import {
   type EngageKind,
 } from "../types.js";
 
-/** Help-thread flavor for a short prompt overlay (no scout schema change). */
-export type HelpThreadArchetype = "systems" | "thin_ask" | "general";
+/**
+ * Help-thread flavor for a short prompt overlay (no scout schema change).
+ * `discussion` = opinion / taste invite; others are advice refinements.
+ */
+export type HelpThreadArchetype =
+  | "discussion"
+  | "systems"
+  | "thin_ask"
+  | "general";
+
+/**
+ * Opinion / taste speech-act cues (thoughts, would you, trend talk).
+ * Used before ICP so "wardrobe" in a Pantone-style post does not force systems advice.
+ */
+export const DISCUSSION_SPEECH_RE =
+  /\b(thoughts|would you|what do you (all )?think|opinions?|hot take|yay or nay|anyone else|am i (the )?only|nostalgia|remember when|color of the year|pantone|team [ab]|poll|agree or|yea or nay)\b/i;
+
+/** Clear advice asks — beats discussion when both fire. */
+export const STRONG_ADVICE_ASK_RE =
+  /\b(how (do|can|should)|what should i|advice|help me|tips?\b|recommend|looking for|suggest|which (should|to)|build a|what (to|should i) (wear|buy)|struggle|can't figure)\b/i;
 
 /**
  * Commenter voice for one engagement lane.
@@ -155,7 +173,7 @@ export function hasAuthorizedFacts(persona: LanePersona): boolean {
 }
 
 /**
- * Classify help-thread flavor from title+body (same ICP/HELP heuristics as scout).
+ * Classify help-thread flavor from title+body (speech-act + ICP/thin heuristics).
  * Used only as a short prompt overlay; does not change scout scores.
  */
 export function classifyHelpThreadArchetype(input: {
@@ -164,6 +182,10 @@ export function classifyHelpThreadArchetype(input: {
 }): HelpThreadArchetype {
   const text = `${input.threadTitle ?? ""}\n${input.opText ?? ""}`.trim();
   if (!text) return "thin_ask";
+  const discussion = DISCUSSION_SPEECH_RE.test(text);
+  const strongAdvice = STRONG_ADVICE_ASK_RE.test(text);
+  // Discussion before ICP: taste threads often mention wardrobe/color without asking for a plan.
+  if (discussion && !strongAdvice) return "discussion";
   if (ICP_RE.test(text)) return "systems";
   const bodyLen = (input.opText ?? "").trim().length;
   if (bodyLen < 40) return "thin_ask";
@@ -175,6 +197,14 @@ export function formatHelpArchetypeOverlay(
   archetype: HelpThreadArchetype
 ): string[] {
   switch (archetype) {
+    case "discussion":
+      return [
+        "Thread archetype (discussion / opinion):",
+        "- Share a short personal take or reaction; do not coach or pick priorities for OP.",
+        "- No frameworks, no \"what you should wear\" plans, no clarifying-question interviews.",
+        "- One concrete taste judgment grounded in the title/OP is enough.",
+        "",
+      ];
     case "systems":
       return [
         "Thread archetype (systems / wardrobe planning):",
@@ -196,6 +226,25 @@ export function formatHelpArchetypeOverlay(
         "",
       ];
   }
+}
+
+/** Presence-lane overlay: discussion stays a glance take; advice stays light react. */
+export function formatPresenceArchetypeOverlay(
+  archetype: HelpThreadArchetype
+): string[] {
+  if (archetype === "discussion") {
+    return [
+      "Thread archetype (discussion / opinion):",
+      "- React with a short personal take; do not coach, prioritize, or redesign the look.",
+      "- One concrete detail or taste call beats a mini-consult.",
+      "",
+    ];
+  }
+  return [
+    "Thread archetype (presence react):",
+    "- Keep it a glance: compliment or one visible detail; tip only if OP clearly asked.",
+    "",
+  ];
 }
 
 /**

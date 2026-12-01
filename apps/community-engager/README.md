@@ -48,12 +48,12 @@ Optional playbook `competitionSweetMax` overrides the comment ceiling per sub. C
 
 ### Lane personas (draft voice)
 
-Help / presence / create prompts load packs from [`src/policy/persona.ts`](./src/policy/persona.ts) (see [lane personas plan](../../.cursor/plans/ce_lane_personas.plan.md)). Personas shape **how** we reply after a thread is selected; they do not change scout filters. Policy knobs in `config/default.json` → `draft` (override in `config/local.json`):
+Help / presence / create prompts load packs from [`src/policy/persona.ts`](./src/policy/persona.ts) (see [lane personas plan](../../.cursor/plans/ce_lane_personas.plan.md)). Personas shape **how** we reply after a thread is selected; they do not change scout filters. Help/presence also get a **speech-act overlay** (`discussion` vs advice refinements `systems` / `thin_ask` / `general`) so taste threads get a take, not a coach framework. Policy knobs in `config/default.json` → `draft` (override in `config/local.json`):
 
 | Key | Default | Env |
 |-----|---------|-----|
 | `personaEnabled` | `true` | `COMMUNITY_PERSONA_ENABLED` |
-| `archetypeOverlay` | `true` (help only) | `COMMUNITY_PERSONA_ARCHETYPE_OVERLAY` |
+| `archetypeOverlay` | `true` (help + presence) | `COMMUNITY_PERSONA_ARCHETYPE_OVERLAY` |
 | `helpPersonaId` | `help.default` | `COMMUNITY_PERSONA_HELP_ID` |
 | `presencePersonaId` | `presence.default` | `COMMUNITY_PERSONA_PRESENCE_ID` |
 | `createPersonaId` | `create.default` | `COMMUNITY_PERSONA_CREATE_ID` |

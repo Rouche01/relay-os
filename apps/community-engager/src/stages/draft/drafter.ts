@@ -4,6 +4,7 @@ import {
   significantTokens,
   type DraftScoreFinding,
 } from "../../eval/draft-score.js";
+import { classifyHelpThreadArchetype } from "../../policy/persona.js";
 import {
   createDraftLlmClient,
   draftLlmConfigured,
@@ -530,6 +531,7 @@ function stubGroundCue(title: string, opText: string): string {
 /**
  * Help-lane stub fallback (tests / no LLM key).
  * Must read like a Reddit comment: no title citation, no memory/policy echo.
+ * Discussion threads get a take, not a coach framework.
  * `memoryHint` is ignored for copy (clamps stay elsewhere).
  */
 export function buildStubDraft(input: {
@@ -548,17 +550,34 @@ export function buildStubDraft(input: {
 
   const op = input.opText.trim();
   const cue = stubGroundCue(input.title, op);
-  const helpFirst = input.mediaLed
-    ? cue
-      ? `On the ${cue} side, what's the dressiest piece in what you posted, and are you aiming polished or more relaxed? Those two usually decide the path.`
-      : `What's the dressiest piece in what you posted, and are you aiming polished or more relaxed? Those two usually decide the path.`
-    : op.length > 40
+  const discussion =
+    classifyHelpThreadArchetype({
+      threadTitle: input.title,
+      opText: input.opText,
+    }) === "discussion";
+
+  let helpFirst: string;
+  if (discussion) {
+    helpFirst = input.mediaLed
       ? cue
-        ? `I'd start from the ${cue} angle you already named and make one concrete call rather than a full rebuild. If dressiness or budget is still fuzzy, say which matters more.`
-        : `I'd start from the constraint you already named and make one concrete call rather than a full rebuild. If dressiness or budget is still fuzzy, say which matters more.`
+        ? `${cue} reads better as a personal take than a formula. I'd lean into whatever already feels like you and skip the trend checklist.`
+        : `I'd treat this as a taste call, not a wardrobe rebuild. Lean into whatever already feels like you.`
       : cue
-        ? `For ${cue}, what's the main constraint (work hours, heat, budget, or fit)? Name that and people can actually suggest pieces that fit.`
-        : `What's the main constraint (work hours, heat, budget, or fit)? Name that and people can actually suggest pieces that fit.`;
+        ? `${cue} is interesting as a take. I'd say yes if it already feels like you, and skip it if you're only chasing the trend name.`
+        : `I'd treat this as a taste call, not a wardrobe rebuild. Lean into whatever already feels like you.`;
+  } else if (input.mediaLed) {
+    helpFirst = cue
+      ? `On the ${cue} side, what's the dressiest piece in what you posted, and are you aiming polished or more relaxed? Those two usually decide the path.`
+      : `What's the dressiest piece in what you posted, and are you aiming polished or more relaxed? Those two usually decide the path.`;
+  } else if (op.length > 40) {
+    helpFirst = cue
+      ? `I'd start from the ${cue} angle you already named and make one concrete call rather than a full rebuild. If dressiness or budget is still fuzzy, say which matters more.`
+      : `I'd start from the constraint you already named and make one concrete call rather than a full rebuild. If dressiness or budget is still fuzzy, say which matters more.`;
+  } else {
+    helpFirst = cue
+      ? `For ${cue}, what's the main constraint (work hours, heat, budget, or fit)? Name that and people can actually suggest pieces that fit.`
+      : `What's the main constraint (work hours, heat, budget, or fit)? Name that and people can actually suggest pieces that fit.`;
+  }
 
   if (input.intensity === 0) {
     return helpFirst;

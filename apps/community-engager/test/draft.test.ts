@@ -241,6 +241,18 @@ describe("buildDraftPrompt", () => {
     assert.match(prompt, /planning constraint/);
   });
 
+  it("adds discussion archetype overlay for taste / opinion invites", () => {
+    const prompt = buildDraftPrompt(
+      draft({
+        threadTitle: "Pantone color of the year 2027: Aqua Splash",
+        opText:
+          "Would you use Aqua Splash in your wardrobe? Nostalgia for Aqua Sky.",
+      })
+    );
+    assert.match(prompt, /Thread archetype \(discussion/);
+    assert.match(prompt, /do not coach/i);
+  });
+
   it("adds thin-ask overlay when body is short", () => {
     const prompt = buildDraftPrompt(
       draft({
@@ -495,7 +507,7 @@ const TINY_PNG: FetchedOpImage = {
 };
 
 describe("stub hygiene", () => {
-  it("help stub never cites the title or echoes memory/policy", () => {
+  it("discussion stub shares a take without title citation or policy echo", () => {
     const text = buildStubDraft({
       title: "Pantone color of the year 2027: Aqua Splash",
       opText:
@@ -510,8 +522,22 @@ describe("stub hygiene", () => {
     assert.doesNotMatch(text, /help-first/i);
     assert.doesNotMatch(text, /pick one priority/i);
     assert.doesNotMatch(text, /can't see the photos/i);
+    assert.doesNotMatch(text, /constraint you already named/i);
+    assert.match(text, /taste|take|trend/i);
+    assert.match(text, /pantone|aqua|splash|nostalgia|necklaces/i);
+  });
+
+  it("advice stub still grounds without On-title opener", () => {
+    const text = buildStubDraft({
+      title: "Thick work Tshirts",
+      opText: "Need shirts that survive a warehouse shift.",
+      intensity: 0,
+      subreddit: "malefashionadvice",
+      memoryHint: true,
+    });
+    assert.doesNotMatch(text, /On [“"]/i);
     assert.match(text, /you already named/i);
-    assert.doesNotMatch(text, /On [“"].+[”"]/i);
+    assert.doesNotMatch(text, /past feedback/i);
   });
 
   it("presence stub reacts without On-title opener", () => {
@@ -669,8 +695,21 @@ describe("buildPresenceDraftPrompt", () => {
     assert.match(prompt, /compliment \+ one (concrete|visible) detail/i);
     assert.match(prompt, /Do NOT coach/i);
     assert.match(prompt, /Authorized personal facts: none/);
+    assert.match(prompt, /Thread archetype \(presence react\)/);
     assert.doesNotMatch(prompt, /Soft-CTA pattern/);
     assert.doesNotMatch(prompt, /—/);
+  });
+
+  it("uses discussion overlay for opinion invites", () => {
+    const prompt = buildPresenceDraftPrompt(
+      draft({
+        kind: "presence",
+        threadTitle: "Pantone color of the year: thoughts?",
+        opText: "Would you wear Aqua Splash, or is it nostalgia bait?",
+      })
+    );
+    assert.match(prompt, /Thread archetype \(discussion/);
+    assert.match(prompt, /do not coach/i);
   });
 
   it("generateDraftViaLlm routes presence prompts", async () => {

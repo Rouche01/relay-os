@@ -230,6 +230,7 @@ export function buildRemodelPrompt(
   return [
     "You remodel winning Reddit fashion posts into ORIGINAL proposals.",
     "Never copy titles or sentences. Extract structure only.",
+    'Never open with On/For "title" citations of a source post.',
     "No product plugs, no links, intensity 0.",
     "",
     ...personaLines,

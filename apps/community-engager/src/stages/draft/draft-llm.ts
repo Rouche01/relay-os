@@ -10,6 +10,7 @@ import {
 import {
   classifyHelpThreadArchetype,
   formatHelpArchetypeOverlay,
+  formatPresenceArchetypeOverlay,
   formatPersonaForPrompt,
   resolvePersona,
   type LanePersona,
@@ -403,6 +404,8 @@ export function buildPresenceDraftPrompt(
     /** Override presence persona pack (tests / config). */
     persona?: LanePersona | null;
     personaEnabled?: boolean;
+    /** Skip thread-archetype overlay (tests). Default: config / true. */
+    includeArchetypeOverlay?: boolean;
     /** Appended after memory for one-shot quality repair retries. */
     repairAppendix?: string;
   }
@@ -428,6 +431,17 @@ export function buildPresenceDraftPrompt(
           : null);
   const personaSection =
     persona != null ? formatPersonaForPrompt(persona) : [];
+  const includeArchetype =
+    persona != null &&
+    (opts?.includeArchetypeOverlay ?? draftCfg.archetypeOverlay !== false);
+  const archetypeSection = includeArchetype
+    ? formatPresenceArchetypeOverlay(
+        classifyHelpThreadArchetype({
+          threadTitle: draft.threadTitle,
+          opText: draft.opText,
+        })
+      )
+    : [];
   const voiceSection =
     persona != null
       ? [
@@ -461,6 +475,7 @@ export function buildPresenceDraftPrompt(
     "Goal: sound like a friendly scroll-by comment. Prefer a simple compliment or one liked detail. Earn a glance, not a consult.",
     "",
     ...personaSection,
+    ...archetypeSection,
     ...voiceSection,
     "PRESENCE MODE (required):",
     "- Intensity must be 0.",
@@ -515,6 +530,7 @@ export function buildDraftPromptForKind(
       imageCount: opts?.imageCount,
       persona: opts?.persona,
       personaEnabled: opts?.personaEnabled,
+      includeArchetypeOverlay: opts?.includeArchetypeOverlay,
       repairAppendix: opts?.repairAppendix,
     });
   }

@@ -78,7 +78,7 @@ export interface DraftFileConfig {
    */
   personaEnabled?: boolean;
   /**
-   * Help-lane thread archetype overlay (systems / thin_ask / general).
+   * Help/presence thread archetype overlay (discussion / systems / thin_ask / general).
    * Default true. Ignored when personaEnabled is false.
    */
   archetypeOverlay?: boolean;

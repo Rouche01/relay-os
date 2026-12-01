@@ -6,6 +6,7 @@ import {
   DEFAULT_HELP_PERSONA,
   DEFAULT_PRESENCE_PERSONA,
   formatHelpArchetypeOverlay,
+  formatPresenceArchetypeOverlay,
   formatPersonaForPrompt,
   getPersonaById,
   hasAuthorizedFacts,
@@ -100,6 +101,25 @@ describe("formatPersonaForPrompt / hasAuthorizedFacts", () => {
 });
 
 describe("classifyHelpThreadArchetype", () => {
+  it("labels Pantone-style taste threads as discussion (not systems)", () => {
+    assert.equal(
+      classifyHelpThreadArchetype({
+        threadTitle: "Pantone color of the year 2027: Aqua Splash",
+        opText:
+          "Would you use Aqua Splash in your wardrobe? Nostalgia for Aqua Sky, chevron prints, chunky necklaces.",
+      }),
+      "discussion"
+    );
+    assert.match(
+      formatHelpArchetypeOverlay("discussion").join("\n"),
+      /personal take|do not coach/i
+    );
+    assert.match(
+      formatPresenceArchetypeOverlay("discussion").join("\n"),
+      /personal take|do not coach/i
+    );
+  });
+
   it("labels ICP wardrobe language as systems", () => {
     assert.equal(
       classifyHelpThreadArchetype({
@@ -111,6 +131,23 @@ describe("classifyHelpThreadArchetype", () => {
     assert.match(
       formatHelpArchetypeOverlay("systems").join("\n"),
       /planning constraint/
+    );
+  });
+
+  it("labels clear advice asks over discussion cues", () => {
+    assert.notEqual(
+      classifyHelpThreadArchetype({
+        threadTitle: "Thoughts on what I should wear to an interview?",
+        opText: "Looking for tips on blazer vs sweater for a tech office.",
+      }),
+      "discussion"
+    );
+    assert.equal(
+      classifyHelpThreadArchetype({
+        threadTitle: "Thoughts — how do I build a work capsule wardrobe?",
+        opText: "Looking for a cohesive closet plan and pieces that work together.",
+      }),
+      "systems"
     );
   });
 
