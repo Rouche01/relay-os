@@ -34,18 +34,45 @@ export const PERSONA_COACH_TELL_PHRASES = [
   "in my experience as",
 ] as const;
 
+/**
+ * Policy / stub-meta leaks — hard-fail on live drafts (repair + HITL).
+ * Keep in sync with analyze-ce-draft-op.py.
+ * Prompt ban list uses the paste-visible subset only (skips instruction vocab).
+ */
+export const POLICY_LEAK_PHRASES = [
+  "based on past feedback",
+  "keeping this help-first",
+  "help-first",
+  "pick one priority",
+  "once that's clear, the next piece is easier",
+  "intensity 0",
+  "intensity: 0",
+  "warmup",
+] as const;
+
+/** Subset safe to list as "never write in draftText" without fighting prompt instructions. */
+export const POLICY_LEAK_BAN_FOR_PROMPT = [
+  "based on past feedback",
+  "keeping this help-first",
+  "pick one priority",
+  "once that's clear, the next piece is easier",
+] as const;
+
 /** Soft filler / hedge phrases — warn only on live drafts (keep in sync with analyze-ce-draft-op.py). */
 export const GENERIC_FILLER_PHRASES = [
-  "pick one priority",
-  "keeping this help-first",
-  "based on past feedback",
-  "once that's clear, the next piece is easier",
   "i can't see the photo",
   "i can't see the photos",
   "can't see the photos",
   "without knowing",
   "hard to say without",
 ] as const;
+
+/**
+ * Title-citation opener: On “…” / For "…" (curly or straight quotes).
+ * Does not match unquoted "On the …" soft-grounding.
+ */
+export const META_TITLE_OPENER_RE =
+  /(?:^|[\n.!?]\s*)(?:On|For)\s+[“"'][^”"'\n]{0,160}[”"']/i;
 
 /** Stopwords for OP token overlap (mirrors deploy/analyze-ce-draft-op.py). */
 export const DRAFT_GROUNDING_STOPWORDS = new Set([
@@ -122,6 +149,8 @@ export const LIVE_DRAFT_HARD_FAIL_IDS = new Set([
   "coach_tell",
   "no_grounding",
   "weak_grounding",
+  "meta_title_opener",
+  "policy_leak",
 ]);
 
 export type DraftScoreSeverity = "fail" | "warn";
@@ -169,9 +198,13 @@ export function significantTokens(text: string, limit = 24): string[] {
     .slice(0, Math.max(0, limit));
 }
 
-/** Ban phrases for prompts — shared AI tells + coach tells. */
+/** Ban phrases for prompts — AI/coach tells + paste-visible policy leaks. */
 export function formatLiveBanPhrasesForPrompt(): string {
-  const phrases = [...SHARED_AI_TELL_PHRASES, ...PERSONA_COACH_TELL_PHRASES];
+  const phrases = [
+    ...SHARED_AI_TELL_PHRASES,
+    ...PERSONA_COACH_TELL_PHRASES,
+    ...POLICY_LEAK_BAN_FOR_PROMPT,
+  ];
   // Keep em/en dashes out of the prompt text itself (voice rule forbids them);
   // scorer still matches the real dash forms via SHARED_AI_TELL_PHRASES.
   return phrases
@@ -309,6 +342,23 @@ export function scoreLiveDraft(input: {
     });
   }
 
+  if (META_TITLE_OPENER_RE.test(text)) {
+    findings.push({
+      id: "meta_title_opener",
+      severity: "fail",
+      message: 'draft opens with On/For "title" citation',
+    });
+  }
+
+  const leaks = phraseHits(text, POLICY_LEAK_PHRASES);
+  if (leaks.length) {
+    findings.push({
+      id: "policy_leak",
+      severity: "fail",
+      message: leaks.join(", "),
+    });
+  }
+
   const filler = phraseHits(text, GENERIC_FILLER_PHRASES);
   if (filler.length) {
     findings.push({
@@ -366,6 +416,7 @@ export function formatLiveDraftRepairAppendix(
     ...hardFails.map((f) => `- Fix ${f.id}: ${f.message}`),
     "- Never use em dashes or en dashes.",
     "- Drop banned AI/coach phrases entirely.",
+    '- Never open with On/For "title" citations; do not echo policy/memory (help-first, past feedback, warmup, intensity).',
     "- Reuse 2–3 concrete words or details from the thread title/OP body so the reply is clearly about THIS post.",
     "- Keep the same JSON schema (draftText, intensity, optional rationale).",
   ];

@@ -7,7 +7,7 @@ todos:
     status: completed
   - id: leak-filter
     content: Post-filter / hard-fail meta phrases (On “…”, based on past feedback, help-first, pick one priority) in scoreLiveDraft
-    status: pending
+    status: completed
   - id: speech-act
     content: Extend thread archetype (discussion/opinion vs advice) and steer prompts for help + presence (+ create stub/prompt)
     status: pending

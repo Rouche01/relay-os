@@ -88,6 +88,40 @@ describe("scoreLiveDraft", () => {
     assert.ok(!scored.hardFails.some((f) => f.id === "generic_filler"));
   });
 
+  it("hard-fails On/For quoted title openers", () => {
+    const scored = scoreLiveDraft({
+      draftText:
+        'On “Looking for a warm wool coat under 200” I\'d pick charcoal for a rainy commute.',
+      title: "Looking for a warm wool coat under 200",
+      opText: "Need charcoal for rainy commute.",
+    });
+    assert.equal(scored.ok, false);
+    assert.ok(scored.hardFails.some((f) => f.id === "meta_title_opener"));
+  });
+
+  it("does not treat unquoted On the soft-grounding as meta opener", () => {
+    const scored = scoreLiveDraft({
+      draftText:
+        "On the charcoal wool side, rainy commute usually wants a mid-thigh hem.",
+      title: "Looking for a warm wool coat under 200",
+      opText: "Need charcoal for rainy commute wool coat.",
+    });
+    assert.ok(!scored.hardFails.some((f) => f.id === "meta_title_opener"));
+  });
+
+  it("hard-fails policy/memory leaks in paste text", () => {
+    const scored = scoreLiveDraft({
+      draftText:
+        "For rainy commute charcoal wool, pick one priority. Keeping this help-first based on past feedback.",
+      title: "Looking for a warm wool coat under 200",
+      opText: "Need charcoal for rainy commute.",
+    });
+    assert.equal(scored.ok, false);
+    assert.ok(scored.hardFails.some((f) => f.id === "policy_leak"));
+    const leak = scored.hardFails.find((f) => f.id === "policy_leak");
+    assert.match(String(leak?.message), /past feedback|help-first|pick one priority/i);
+  });
+
   it("significantTokens prefers longer content words", () => {
     const tokens = significantTokens(
       "wool coat rainy commute charcoal trousers navy"

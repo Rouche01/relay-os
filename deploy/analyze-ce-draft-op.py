@@ -24,8 +24,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 # Mirrors apps/community-engager/src/eval/draft-score.ts
-# (SHARED_AI_TELL_PHRASES, PERSONA_COACH_TELL_PHRASES, GENERIC_FILLER_PHRASES,
-#  DRAFT_GROUNDING_STOPWORDS, scoreLiveDraft). Keep phrase lists in sync.
+# (SHARED_AI_TELL_PHRASES, PERSONA_COACH_TELL_PHRASES, POLICY_LEAK_PHRASES,
+#  GENERIC_FILLER_PHRASES, META_TITLE_OPENER_RE, DRAFT_GROUNDING_STOPWORDS,
+#  scoreLiveDraft). Keep phrase lists in sync.
 SHARED_AI_TELL_PHRASES = [
     "from the pic, yeah",
     "from the pics, yeah",
@@ -54,17 +55,29 @@ PERSONA_COACH_TELL_PHRASES = [
     "in my experience as",
 ]
 
-GENERIC_FILLER = [
-    "pick one priority",
-    "keeping this help-first",
+POLICY_LEAK = [
     "based on past feedback",
+    "keeping this help-first",
+    "help-first",
+    "pick one priority",
     "once that's clear, the next piece is easier",
+    "intensity 0",
+    "intensity: 0",
+    "warmup",
+]
+
+GENERIC_FILLER = [
     "i can't see the photo",
     "i can't see the photos",
     "can't see the photos",
     "without knowing",
     "hard to say without",
 ]
+
+META_TITLE_OPENER_RE = re.compile(
+    r'(?:^|[\n.!?]\s*)(?:On|For)\s+[“"\'][^”"\'\n]{0,160}[”"\']',
+    re.I,
+)
 
 STOP = {
     "about", "after", "again", "being", "could", "doing", "every", "from",
@@ -140,6 +153,25 @@ def score_pair(action: dict) -> dict:
     if coach:
         findings.append(
             {"id": "coach_tell", "severity": "fail", "message": ", ".join(coach)}
+        )
+
+    if META_TITLE_OPENER_RE.search(draft):
+        findings.append(
+            {
+                "id": "meta_title_opener",
+                "severity": "fail",
+                "message": 'draft opens with On/For "title" citation',
+            }
+        )
+
+    leaks = phrase_hits(draft, POLICY_LEAK)
+    if leaks:
+        findings.append(
+            {
+                "id": "policy_leak",
+                "severity": "fail",
+                "message": ", ".join(leaks),
+            }
         )
 
     filler = phrase_hits(draft, GENERIC_FILLER)
