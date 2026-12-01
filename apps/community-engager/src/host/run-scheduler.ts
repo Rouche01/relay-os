@@ -1,5 +1,6 @@
 import "dotenv/config";
 import * as readline from "node:readline";
+import { createActionStoreFromEnv } from "@relay/action-store";
 import { CliFeedbackAdapter } from "@relay/feedback-broker";
 import {
   createDeskAdapterFromEnv,
@@ -7,6 +8,7 @@ import {
 } from "@relay/adapters-desk";
 import {
   createTelegramAdapterFromEnv,
+  isNotifyOnlyDraft,
   TelegramFeedbackAdapter,
 } from "@relay/adapters-telegram";
 import { SchedulerHost } from "@relay/scheduler";
@@ -26,6 +28,11 @@ import {
   maxJobsForSchedule,
   resolveEnabledCommunitySchedules,
 } from "../schedule-resolve.js";
+import {
+  POSTED_TELEGRAM_COMMAND,
+  tryMarkPostedFromTelegram,
+} from "../telegram/mark-posted-from-telegram.js";
+import { NotifyCardRegistry } from "../telegram/notify-card-registry.js";
 
 function parseFlags(argv: string[]): {
   once: boolean;
@@ -101,6 +108,8 @@ async function main(): Promise<void> {
     }
   };
 
+  const actionStore = createActionStoreFromEnv();
+
   const createApp = (
     entrypoint: CommunityEntrypoint,
     options?: { maxJobs?: number; forceDiscover?: boolean }
@@ -108,6 +117,7 @@ async function main(): Promise<void> {
     run: () =>
       withStdinReleased(async () => {
         const app = new CommunityEngagerApp({
+          store: actionStore,
           adapter,
           entrypoint,
           ...(options?.maxJobs != null ? { maxJobs: options.maxJobs } : {}),
@@ -164,9 +174,40 @@ async function main(): Promise<void> {
   };
 
   if (telegram) {
-    telegram.setOnIdleMessage(async ({ text }) => runOpsLine(text));
+    const cardRegistry = new NotifyCardRegistry({ dataDir });
+    telegram.setOnCardSent(async ({ messageId, chatId, request }) => {
+      if (!isNotifyOnlyDraft(request)) return;
+      const actionId = request.context?.subjectId?.trim();
+      if (!actionId) return;
+      await cardRegistry.recordCard({
+        chatId,
+        messageId,
+        actionId,
+        threadUrl: request.context?.url,
+      });
+    });
+    telegram.setOnMarkPostedArm(async (actionId, info) => {
+      await cardRegistry.armAwaiting(info.userId, actionId);
+    });
+    telegram.setOnIdleMessage(async (ctx) => {
+      const marked = await tryMarkPostedFromTelegram(ctx, {
+        registry: cardRegistry,
+        store: actionStore,
+        dataDir,
+      });
+      if (marked.handled) {
+        console.log(
+          `[telegram-mark-posted] ${marked.reply.replace(/\n/g, " | ")}`
+        );
+        return marked.reply;
+      }
+      return runOpsLine(ctx.text);
+    });
     try {
-      await telegram.setMyCommands([...OPS_TELEGRAM_COMMANDS]);
+      await telegram.setMyCommands([
+        ...OPS_TELEGRAM_COMMANDS,
+        POSTED_TELEGRAM_COMMAND,
+      ]);
     } catch (err) {
       console.warn(
         `[telegram] setMyCommands failed (menu UX only): ${
@@ -175,7 +216,9 @@ async function main(): Promise<void> {
       );
     }
     telegram.start();
-    console.log("Feedback adapter: telegram (idle → ops; / commands registered)\n");
+    console.log(
+      "Feedback adapter: telegram (idle → mark_posted / ops; / commands registered)\n"
+    );
   } else if (desk) {
     desk.start();
     console.log(`Feedback adapter: desk → ${desk.listenUrl}\n`);
