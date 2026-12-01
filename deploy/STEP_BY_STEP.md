@@ -318,7 +318,9 @@ sudo systemctl restart relay-os-scheduler.service relay-os-admin.service
 
 ```bash
 ./deploy/export-thinkpad-ce.sh
-# → .data/thinkpad-ce-export/{runs,data,journal.txt}
+# → .data/thinkpad-ce-export/snapshots/<stamp>/{runs,data,journal.txt,meta.json}
+#    .data/thinkpad-ce-export/latest → that snapshot
+# put write-ups under .data/thinkpad-ce-export/analyses/<name>/
 ```
 
 **Laptop — admin / VoltMem (after [`CADDY.md`](./CADDY.md))**

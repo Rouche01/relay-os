@@ -44,9 +44,20 @@ From a relay-os checkout:
 
 ```bash
 ./deploy/export-thinkpad-ce.sh
+# optional label for the snapshot folder:
+CE_LABEL=pre-scout-tune ./deploy/export-thinkpad-ce.sh
 ```
 
-Syncs `/opt/relay-os/logs/runs/` + `/opt/relay-os/data/` (skips `cookies/`) and dumps journal for `relay-os-scheduler` / `relay-os-admin` / `relay-os` into `.data/thinkpad-ce-export/`. Override host with `CE_SSH=richard@home-thinkpad` if needed.
+Each run writes an **immutable snapshot** (does not overwrite prior pulls):
+
+```text
+.data/thinkpad-ce-export/
+├── snapshots/<UTC-stamp>[-label]/   # runs/, data/, journal.txt, meta.json
+├── latest -> snapshots/<…>          # convenience pointer
+└── analyses/<name>/                 # your write-ups / derived metrics
+```
+
+Raw pulls stay under `snapshots/`; put each review under `analyses/<name>/` (point at a snapshot or `latest` in notes). Override host with `CE_SSH=…` if needed.
 
 ## systemd units
 
