@@ -217,7 +217,7 @@ flowchart TD
 | `ensure_session` | Cookie jar / HITL login before live browser work (skipped when dry-run unless `REDDIT_ENSURE_SESSION=true`) |
 | `discover` | Read-only subreddit research → `choice` HITL to promote onto allowlist (or skip) |
 | `scout` | Find actionable threads on **postable** allowlist (browser → json → oauth → fixtures); anti-bot wall → headed browser + Telegram/CLI Approve (never auto-solved) |
-| `draft` | Write a reply via `@relay/llm` (`COMMUNITY_DRAFT_LLM=gemini\|anthropic`) when that provider’s API key is set; otherwise a stub. May pull VoltMem context |
+| `draft` | Write a reply via `@relay/llm` (`COMMUNITY_DRAFT_LLM=gemini\|anthropic`) when that provider’s API key is set; otherwise a stub. May pull VoltMem context. **Media-led threads require attached OP pixels** (CDN `imageUrl` / gallery slides); otherwise the job is skipped (`media_unresolved`) — no “can’t see photos” stub, no HITL |
 | `await_approval` | You Approve / Edit / Abort (Telegram or CLI) |
 | `execute` | Dry-run log, or live browser/oauth post (also enrolls post-watch) |
 | `learn` | Persist HITL outcome to VoltMem (`community_outcome`) + allowlist ranking |
@@ -285,6 +285,7 @@ Pause state is process-local on the daemon; evidence under `{REDDIT_DATA_DIR}/sc
 | Promo-ratio ledger (~9:1) | Rolling window caps intensity ≥1; `promo.onExceed` = `block` or `warn` |
 | Post-watch (24–72h) | Live execute enrolls; separate `watch:posts` entrypoint polls + follow-up jobs |
 | Soft-CTA drafts | Help first; intensity 0 = no product; 1 = name mention only; 2 = disclose + one LP link (`product.lpBaseUrl` / `GOSTYLENS_LP_BASE_URL`) |
+| Media vision gate | Photo/gallery/video OPs need attached pixels (`imageUrl` from redditapis CDN, or `gallery_images` via post-by-id). Unresolved media → skip job (run outcome `skipped`); www comments JSON only when `REDDITAPIS_API_KEY` is unset |
 | Sub playbooks | Per-allowlist `playbook`: rules summary, `plugStyle`, `megathreadPolicy`, `maxPlugsPerWeek` — clamps draft intensity and megathread scout |
 | Daily cadence | Caps help/presence/promo per day + create per week; `pnpm scheduler` arms help `cadence` + optional presence/create + `post_watch` |
 | Lane kinds | Outcomes / post-watch tagged `kind=help\|presence\|create`; `got_upvote` when score rises on poll |

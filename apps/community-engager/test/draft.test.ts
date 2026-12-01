@@ -564,7 +564,27 @@ describe("draftReply stub fallback", () => {
     assert.ok(outcome.media.imageFailReason);
   });
 
-  it("LLM path proceeds when media-led and pixels attach", async () => {
+  it("does not skip when media-led and pixels attach (stub path)", async () => {
+    delete process.env.GEMINI_API_KEY;
+    delete process.env.ANTHROPIC_API_KEY;
+    const outcome = await draftReply(
+      draft({
+        opMediaHint: "OP included photo(s).",
+        imageUrl: "https://i.redd.it/tiny.png",
+        threadTitle: "Outfit for drinks tonight",
+        opText: "Navy trousers and white tee — too casual?",
+      }),
+      { loadImages: async () => [TINY_PNG] }
+    );
+    assert.equal(outcome.skipped, false);
+    if (outcome.skipped) return;
+    assert.equal(outcome.media.imageAttached, true);
+    assert.equal(outcome.media.imageCount, 1);
+    assert.equal(outcome.provider, "stub");
+    assert.doesNotMatch(outcome.draft.draftText, /can't see the photos/i);
+  });
+
+  it("LLM path attaches pixels when media-led", async () => {
     const fake: LlmClient = {
       provider: "anthropic",
       async completeJson(req) {
@@ -580,12 +600,6 @@ describe("draftReply stub fallback", () => {
         };
       },
     };
-    process.env.ANTHROPIC_API_KEY = "test-key";
-    process.env.COMMUNITY_DRAFT_LLM = "anthropic";
-    // draftReply builds its own client — inject via generate path by stubbing load only
-    // and using text override is wrong. Use generateDraftViaLlm directly above already.
-    // Here: draftReply with no API would skip or stub; with key it creates real client.
-    // So call generateDraftViaLlm for attach path; draftReply skip covered above.
     const parsed = await generateDraftViaLlm({
       draft: draft({
         opMediaHint: "OP included photo(s).",
@@ -596,8 +610,6 @@ describe("draftReply stub fallback", () => {
     });
     assert.equal(parsed.imageAttached, true);
     assert.match(parsed.draftText, /loafers|trousers|drinks/i);
-    delete process.env.ANTHROPIC_API_KEY;
-    delete process.env.COMMUNITY_DRAFT_LLM;
   });
 });
 
