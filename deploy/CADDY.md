@@ -24,7 +24,7 @@ Prefer backends on `127.0.0.1` so only Caddy is public-to-the-tailnet:
 # community.env — omit ADMIN_HOST or set loopback (Caddy will proxy)
 # ADMIN_HOST=127.0.0.1
 
-sudo systemctl restart relay-community-admin.service   # your unit name
+sudo systemctl restart relay-os-admin.service
 curl -sS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8787/
 curl -sS http://127.0.0.1:8080/health
 ```

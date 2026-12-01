@@ -1,6 +1,6 @@
 # ThinkPad update checklist
 
-You already have v1 on the box (`/opt/relay-community`, systemd, env, cookies).
+You already have v1 on the box (`/opt/relay-os`, systemd, env, cookies).
 This is what to do for **each new release** — not a from-scratch install.
 
 Full layout / first-time steps: `[README.md](./README.md)`.  
@@ -40,7 +40,7 @@ Keep `REDDIT_DRY_RUN=true` on the timer until you deliberately go live.
 Do **not** recreate trees. Do **not** wipe `env/` or `cookies/` unless you mean to.
 
 ```bash
-cd /opt/relay-community/app
+cd /opt/relay-os/app
 git pull
 pnpm install
 pnpm --filter @relay/apps-community-engager... build
@@ -66,8 +66,8 @@ pnpm --filter @relay/engines-browser exec playwright install chromium
 Compare example → live (do not overwrite secrets blindly):
 
 ```bash
-diff -u /opt/relay-community/env/community.env \
-        /opt/relay-community/app/deploy/community.env.example | less
+diff -u /opt/relay-os/env/community.env \
+        /opt/relay-os/app/deploy/community.env.example | less
 ```
 
 Timer should still look like:
@@ -141,7 +141,7 @@ VOLTMEM_DOMAINS_FILE=/domains/community.json
 # compose volume example
 volumes:
   - /opt/voltmem/data:/data
-  - /opt/relay-community/app/apps/community-engager/voltmem-domains.json:/domains/community.json:ro
+  - /opt/relay-os/app/apps/community-engager/voltmem-domains.json:/domains/community.json:ro
 ```
 
 - [ ] Sidecar **container** is running (`docker compose ps` / `docker ps`)
@@ -178,8 +178,8 @@ Prefer Tailscale-only reachability (don’t port-forward 8080 on the public LAN/
 ## E. Smoke the new build
 
 ```bash
-cd /opt/relay-community/app/apps/community-engager
-set -a && source /opt/relay-community/env/community.env && set +a
+cd /opt/relay-os/app/apps/community-engager
+set -a && source /opt/relay-os/env/community.env && set +a
 # confirm: DRY_RUN=true, HEADLESS=true, INTERSTITIAL_HITL off
 node dist/run-dev.js
 ```
@@ -187,22 +187,22 @@ node dist/run-dev.js
 Or kick systemd once:
 
 ```bash
-sudo systemctl start relay-community.service
-journalctl -u relay-community.service -n 80 --no-pager
+sudo systemctl start relay-os.service
+journalctl -u relay-os.service -n 80 --no-pager
 ```
 
 - [ ] Jar still loads (no unexpected login wall)
 - [ ] Scout headless; no hang
 - [ ] Telegram drafts (or clean empty scout if everything already-seen)
 - [ ] Approve → dry-run only
-- [ ] New run JSON under `COMMUNITY_RUNS_DIR` / `/opt/relay-community/logs/runs/`
+- [ ] New run JSON under `COMMUNITY_RUNS_DIR` / `/opt/relay-os/logs/runs/`
 
 If systemd unit examples changed and you customized them:
 
 ```bash
 # review only — copy carefully
-diff -u /etc/systemd/system/relay-community.service \
-        /opt/relay-community/app/deploy/relay-community.service.example
+diff -u /etc/systemd/system/relay-os.service \
+        /opt/relay-os/app/deploy/relay-os.service.example
 # then: sudo cp … && sudo systemctl daemon-reload
 ```
 
@@ -228,8 +228,8 @@ diff -u /etc/systemd/system/relay-community.service \
 ### Wall clear one-shot (do not leave on timer)
 
 ```bash
-cd /opt/relay-community/app/apps/community-engager
-set -a && source /opt/relay-community/env/community.env && set +a
+cd /opt/relay-os/app/apps/community-engager
+set -a && source /opt/relay-os/env/community.env && set +a
 export REDDIT_INTERSTITIAL_HITL=true
 # export REDDIT_LOGIN_HEADED=true   # if jar missing / login form
 node dist/run-dev.js
@@ -270,4 +270,4 @@ Needs graphical session + remote desktop (Telegram has no pixel stream).
 
 ## Appendix — greenfield only
 
-If this machine has **no** `/opt/relay-community` yet, follow `[README.md](./README.md)` §§ trees → Chromium → env → jar → systemd, then use this checklist for every later update.
+If this machine has **no** `/opt/relay-os` yet, follow `[README.md](./README.md)` §§ trees → Chromium → env → jar → systemd, then use this checklist for every later update.

@@ -4,13 +4,16 @@ Dogfood layout for **CommunityEngager** + Telegram HITL on an always-on Linux bo
 
 Sibling plans:
 
-- Host history / VoltMem layout: [`.cursor/plans/relay_thinkpad_deploy.plan.md`](../.cursor/plans/relay_thinkpad_deploy.plan.md)
+- Host history / VoltMem layout: [`.cursor/plans/archive/relay_thinkpad_deploy.plan.md`](../.cursor/plans/archive/relay_thinkpad_deploy.plan.md) (historical — live paths are `/opt/relay-os`)
 - Browser transport + cookies: [`.cursor/plans/relay_reddit_browser.plan.md`](../.cursor/plans/relay_reddit_browser.plan.md)
 - Decide co-processor (Jev / heuristic): [`.cursor/plans/jev_decide_integration_dd22a99c.plan.md`](../.cursor/plans/jev_decide_integration_dd22a99c.plan.md)
 - **Step-by-step (first deploy / admin tunnel):** [`STEP_BY_STEP.md`](./STEP_BY_STEP.md)
 - **Caddy host aliases** (`admin.hsv`, `mem.hsv`, …): [`CADDY.md`](./CADDY.md)
 - Deploy checklist (ThinkPad): [`CHECKLIST.md`](./CHECKLIST.md)
 - Smoke verification: [`SMOKE.md`](./SMOKE.md)
+- **Export dogfood artifacts to laptop:** [`export-thinkpad-ce.sh`](./export-thinkpad-ce.sh)
+
+Dogfood host layout uses **`/opt/relay-os`** and systemd units **`relay-os-*.service`** (not `relay-community-*`). VoltMem tenant id remains `relay-community`.
 
 ## Layout
 
@@ -20,7 +23,7 @@ Sibling plans:
 ├── data/
 └── deploy/docker-compose.yml
 
-/opt/relay-community/                 # THIS APP ONLY
+/opt/relay-os/                        # THIS APP ONLY (ThinkPad dogfood root)
 ├── app/                              # relay-os clone
 ├── env/community.env                 # secrets (chmod 600)
 ├── data/
@@ -34,6 +37,24 @@ Sibling plans:
 
 Each CommunityEngager invocation writes a structured summary to `COMMUNITY_RUNS_DIR`
 (default `.data/runs/` locally). No tokens or passwords. Disable with `COMMUNITY_RUN_LOG=0`.
+
+### Pull logs to the laptop
+
+From a relay-os checkout:
+
+```bash
+./deploy/export-thinkpad-ce.sh
+```
+
+Syncs `/opt/relay-os/logs/runs/` + `/opt/relay-os/data/` (skips `cookies/`) and dumps journal for `relay-os-scheduler` / `relay-os-admin` / `relay-os` into `.data/thinkpad-ce-export/`. Override host with `CE_SSH=richard@home-thinkpad` if needed.
+
+## systemd units
+
+| Unit | Example file | Role |
+|------|--------------|------|
+| `relay-os-scheduler.service` | [`relay-os-scheduler.service.example`](./relay-os-scheduler.service.example) | Long-lived ops daemon |
+| `relay-os-admin.service` | [`relay-os-admin.service.example`](./relay-os-admin.service.example) | Admin UI |
+| `relay-os.service` + `relay-os.timer` | [`relay-os.service.example`](./relay-os.service.example) · [`relay-os.timer.example`](./relay-os.timer.example) | Optional morning one-shot (disable if scheduler owns cadence) |
 
 ## Workspace slice (required packages)
 
@@ -56,7 +77,7 @@ Optional: `packages/llm-controller` (legacy semantic helpers; prefer DecisionPor
 
 **Not required:** `newsletter-migrator`, living-todo UI.
 
-Full clone under `/opt/relay-community/app` is fine for v1.
+Full clone under `/opt/relay-os/app` is fine for v1.
 
 ## One-time host setup
 
@@ -64,16 +85,16 @@ Full clone under `/opt/relay-community/app` is fine for v1.
 
 ```bash
 sudo mkdir -p /opt/voltmem/{env,data,deploy,logs}
-sudo mkdir -p /opt/relay-community/{app,env,data/action-store,data/jobs,data/cookies/reddit,deploy,logs}
-sudo chown -R "$USER:$USER" /opt/voltmem /opt/relay-community
-chmod 700 /opt/relay-community/env /opt/relay-community/data/cookies
+sudo mkdir -p /opt/relay-os/{app,env,data/action-store,data/jobs,data/cookies/reddit,deploy,logs}
+sudo chown -R "$USER:$USER" /opt/voltmem /opt/relay-os
+chmod 700 /opt/relay-os/env /opt/relay-os/data/cookies
 ```
 
 ### 2. Sync + build
 
 ```bash
-git clone <relay-os-url> /opt/relay-community/app
-cd /opt/relay-community/app
+git clone <relay-os-url> /opt/relay-os/app
+cd /opt/relay-os/app
 pnpm install
 pnpm --filter @relay/apps-community-engager... build
 ```
@@ -83,7 +104,7 @@ pnpm --filter @relay/apps-community-engager... build
 Browser scout/login/execute need a Chromium binary **and** OS libs:
 
 ```bash
-cd /opt/relay-community/app
+cd /opt/relay-os/app
 pnpm --filter @relay/engines-browser exec playwright install chromium
 pnpm --filter @relay/engines-browser exec playwright install-deps chromium
 # or: sudo npx playwright install-deps chromium
@@ -95,19 +116,19 @@ Headless timer runs use `REDDIT_BROWSER_HEADLESS=true` (default). First cookie j
 ### 4. Env
 
 ```bash
-cp /opt/relay-community/app/deploy/community.env.example /opt/relay-community/env/community.env
-chmod 600 /opt/relay-community/env/community.env
+cp /opt/relay-os/app/deploy/community.env.example /opt/relay-os/env/community.env
+chmod 600 /opt/relay-os/env/community.env
 # edit: Telegram, VoltMem, Reddit paths, DRY_RUN=true
 ```
 
 ThinkPad paths that matter:
 
 ```bash
-REDDIT_DATA_DIR=/opt/relay-community/data
-REDDIT_COOKIE_DIR=/opt/relay-community/data/cookies/reddit
-ACTION_STORE_PATH=/opt/relay-community/data/action-store/actions.json
-JOBS_DIR=/opt/relay-community/data/jobs
-COMMUNITY_RUNS_DIR=/opt/relay-community/logs/runs
+REDDIT_DATA_DIR=/opt/relay-os/data
+REDDIT_COOKIE_DIR=/opt/relay-os/data/cookies/reddit
+ACTION_STORE_PATH=/opt/relay-os/data/action-store/actions.json
+JOBS_DIR=/opt/relay-os/data/jobs
+COMMUNITY_RUNS_DIR=/opt/relay-os/logs/runs
 # ALLOWLIST_PATH defaults to $REDDIT_DATA_DIR/allowlist/subreddits.json
 FEEDBACK_ADAPTER=telegram
 REDDIT_DRY_RUN=true
@@ -129,14 +150,14 @@ DECIDE_BACKEND=heuristic
 
 ### Operator admin GUI
 
-Browse/edit actions + allowlist, inspect jobs/runs (with run charts). Prefer the systemd unit ([`relay-community-admin.service.example`](./relay-community-admin.service.example)). Default bind is `127.0.0.1`; for Tailscale MagicDNS (same idea as VoltMem `:8080`):
+Browse/edit actions + allowlist, inspect jobs/runs (with run charts). Prefer the systemd unit ([`relay-os-admin.service.example`](./relay-os-admin.service.example)). Default bind is `127.0.0.1`; for Tailscale MagicDNS (same idea as VoltMem `:8080`):
 
 ```bash
 # community.env
 ADMIN_HOST=0.0.0.0
 
 # On ThinkPad
-sudo systemctl enable --now relay-community-admin.service
+sudo systemctl enable --now relay-os-admin.service
 # laptop → http://hsv:8787
 ```
 
@@ -146,13 +167,13 @@ Each collection uses its own path env above — runs can stay under `logs/runs` 
 
 ### Ops daemon (schedules + Telegram `/` commands)
 
-Long-lived alternative to the morning one-shot timer — see [`STEP_BY_STEP.md`](./STEP_BY_STEP.md) §5 and [`relay-community-scheduler.service.example`](./relay-community-scheduler.service.example).
+Long-lived alternative to the morning one-shot timer — see [`STEP_BY_STEP.md`](./STEP_BY_STEP.md) §5 and [`relay-os-scheduler.service.example`](./relay-os-scheduler.service.example).
 
 ### 5. Manual smoke (before systemd)
 
 ```bash
-cd /opt/relay-community/app/apps/community-engager
-set -a && source /opt/relay-community/env/community.env && set +a
+cd /opt/relay-os/app/apps/community-engager
+set -a && source /opt/relay-os/env/community.env && set +a
 node dist/run-dev.js
 ```
 
@@ -172,7 +193,7 @@ Mount the file into the container (read-only) next to the data volume:
 ```yaml
 volumes:
   - /opt/voltmem/data:/data
-  - /opt/relay-community/app/apps/community-engager/voltmem-domains.json:/domains/community.json:ro
+  - /opt/relay-os/app/apps/community-engager/voltmem-domains.json:/domains/community.json:ro
 ```
 
 `VOLTMEM_TENANT_ID` in `community.env` is the tenant (`relay-community`). `VOLTMEM_USER_ID` is still read when `VOLTMEM_TENANT_ID` is unset. Writes send the domain name, so the sidecar uses the file's volatility instead of the stylens classifier.
@@ -182,28 +203,28 @@ volumes:
 `run-dev.js` is a **one-shot** (scout → jobs → exit), not a daemon.
 
 ```bash
-cd /opt/relay-community/app/deploy
-cp relay-community.service.example relay-community.service
-cp relay-community.timer.example relay-community.timer
+cd /opt/relay-os/app/deploy
+cp relay-os.service.example relay-os.service
+cp relay-os.timer.example relay-os.timer
 
 which node   # systemd cannot see nvm — paste absolute path into ExecStart
 whoami
 ```
 
-Edit `relay-community.service`: set `User=` / `Group=` and absolute `node` in `ExecStart=`.
+Edit `relay-os.service`: set `User=` / `Group=` and absolute `node` in `ExecStart=`.
 
 ```bash
-sudo cp relay-community.service /etc/systemd/system/
-sudo cp relay-community.timer /etc/systemd/system/
+sudo cp relay-os.service /etc/systemd/system/
+sudo cp relay-os.timer /etc/systemd/system/
 sudo systemctl daemon-reload
-sudo systemctl start relay-community.service
-journalctl -u relay-community.service -n 80 --no-pager
+sudo systemctl start relay-os.service
+journalctl -u relay-os.service -n 80 --no-pager
 ```
 
 Optional schedule (default 07:00 local):
 
 ```bash
-sudo systemctl enable --now relay-community.timer
+sudo systemctl enable --now relay-os.timer
 systemctl list-timers | grep relay
 ```
 
@@ -246,7 +267,7 @@ Do **not** rely on `REDDIT_PASSWORD` in env for day-to-day (optional bootstrap o
    ```
    Solve CAPTCHA in the headed window via remote desktop; Approve (or wait for auto-clear). Jar saves under `REDDIT_COOKIE_DIR`. Then restore timer env (HITL off).
 
-3. **Backup:** copy a fresh jar from a laptop onto `/opt/relay-community/data/cookies/reddit/` (`chmod 700` on the directory).
+3. **Backup:** copy a fresh jar from a laptop onto `/opt/relay-os/data/cookies/reddit/` (`chmod 700` on the directory).
 
 4. Jar files: `{account}.storage.json` under that cookie dir.
 
@@ -261,4 +282,4 @@ If Telegram long-poll or morning timers must fire, disable suspend / lid-close s
 | Dry-run default | `REDDIT_DRY_RUN=true` until you intentionally flip |
 | Nothing posts without Approve | Abort skips execute |
 | CAPTCHAs | Never auto-solved; human in headed browser only |
-| Secrets | Only in `/opt/relay-community/env/community.env` (mode 600) |
+| Secrets | Only in `/opt/relay-os/env/community.env` (mode 600) |

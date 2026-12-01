@@ -17,43 +17,44 @@ Keep `REDDIT_DRY_RUN=true` until you deliberately go live.
 | Process | Role |
 |---------|------|
 | **Ops daemon** (`pnpm scheduler` / `run-scheduler.js`) | Long-lived: cadence + post_watch schedules, Telegram idle ops (`/status`, `/engage`, …), HITL via Telegram |
-| **Admin UI** (`relay-community-admin.service`) | Operator GUI on `:8787` — prefer Caddy alias `http://admin.hsv` ([`CADDY.md`](./CADDY.md)) |
+| **Admin UI** (`relay-os-admin.service`) | Operator GUI on `:8787` — prefer Caddy alias `http://admin.hsv` ([`CADDY.md`](./CADDY.md)) |
 | **VoltMem sidecar** (Docker) | Memory HTTP API on `127.0.0.1:8080` — alias `http://mem.hsv/ui/` via Caddy |
-| **Optional timer** (`relay-community.timer`) | Legacy one-shot morning `run-dev.js` — skip if the ops daemon owns cadence |
+| **Optional timer** (`relay-os.timer`) | Legacy one-shot morning `run-dev.js` — skip if the ops daemon owns cadence |
 
 ---
 
 ## 0. Prerequisites (laptop)
 
-- [ ] SSH access to the ThinkPad (hostname below = `thinkpad`; change to yours, e.g. Tailscale name)
+- [ ] SSH access to the ThinkPad (dogfood host = `home-thinkpad`; alias often `ssh-hsv` → `ssh richard@home-thinkpad`)
 - [ ] Repo remote the ThinkPad can `git pull` (changes pushed)
 - [ ] Telegram bot token + your numeric user id (BotFather; no `/setcommands` needed — daemon registers `/` via API)
 
 ```bash
 # From laptop — sanity
-ssh thinkpad 'hostname && whoami && node -v'
+ssh richard@home-thinkpad 'hostname && whoami && node -v'
+# or: ssh-hsv 'hostname && whoami && node -v'
 ```
 
 Need Node **≥ 22** on the ThinkPad (`nvm` / apt / nodesource). systemd must use an **absolute** `node` path (not nvm shims).
 
 ---
 
-## 1. First-time trees (skip if `/opt/relay-community` already exists)
+## 1. First-time trees (skip if `/opt/relay-os` already exists)
 
 On the **ThinkPad**:
 
 ```bash
 sudo mkdir -p /opt/voltmem/{env,data,deploy,logs}
-sudo mkdir -p /opt/relay-community/{app,env,data/action-store,data/jobs,data/cookies/reddit,deploy,logs}
-sudo chown -R "$USER:$USER" /opt/voltmem /opt/relay-community
-chmod 700 /opt/relay-community/env /opt/relay-community/data/cookies
+sudo mkdir -p /opt/relay-os/{app,env,data/action-store,data/jobs,data/cookies/reddit,deploy,logs}
+sudo chown -R "$USER:$USER" /opt/voltmem /opt/relay-os
+chmod 700 /opt/relay-os/env /opt/relay-os/data/cookies
 ```
 
 Clone (or reuse existing app tree):
 
 ```bash
-git clone <relay-os-url> /opt/relay-community/app
-# or: cd /opt/relay-community/app && git remote -v
+git clone <relay-os-url> /opt/relay-os/app
+# or: cd /opt/relay-os/app && git remote -v
 ```
 
 ---
@@ -63,7 +64,7 @@ git clone <relay-os-url> /opt/relay-community/app
 On the **ThinkPad**:
 
 ```bash
-cd /opt/relay-community/app
+cd /opt/relay-os/app
 git pull
 pnpm install
 pnpm --filter @relay/apps-community-engager... build
@@ -87,13 +88,13 @@ If you somehow still see `does not support chromium on ubuntu26.04-x64`, confirm
 
 ```bash
 # First time only:
-cp /opt/relay-community/app/deploy/community.env.example \
-   /opt/relay-community/env/community.env
-chmod 600 /opt/relay-community/env/community.env
+cp /opt/relay-os/app/deploy/community.env.example \
+   /opt/relay-os/env/community.env
+chmod 600 /opt/relay-os/env/community.env
 
 # Updates: merge, do not overwrite secrets
-diff -u /opt/relay-community/env/community.env \
-        /opt/relay-community/app/deploy/community.env.example | less
+diff -u /opt/relay-os/env/community.env \
+        /opt/relay-os/app/deploy/community.env.example | less
 ```
 
 Minimum keys for this deploy:
@@ -103,11 +104,11 @@ FEEDBACK_ADAPTER=telegram
 TELEGRAM_BOT_TOKEN=...
 TELEGRAM_ALLOWLIST_USER_ID=...   # your numeric id
 
-REDDIT_DATA_DIR=/opt/relay-community/data
-REDDIT_COOKIE_DIR=/opt/relay-community/data/cookies/reddit
-ACTION_STORE_PATH=/opt/relay-community/data/action-store/actions.json
-JOBS_DIR=/opt/relay-community/data/jobs
-COMMUNITY_RUNS_DIR=/opt/relay-community/logs/runs
+REDDIT_DATA_DIR=/opt/relay-os/data
+REDDIT_COOKIE_DIR=/opt/relay-os/data/cookies/reddit
+ACTION_STORE_PATH=/opt/relay-os/data/action-store/actions.json
+JOBS_DIR=/opt/relay-os/data/jobs
+COMMUNITY_RUNS_DIR=/opt/relay-os/logs/runs
 
 REDDIT_DRY_RUN=true
 COMMUNITY_POST_MODE=manual
@@ -145,7 +146,7 @@ docker compose up -d
 ```
 
 Domains mount (once): point compose at  
-`/opt/relay-community/app/apps/community-engager/voltmem-domains.json`  
+`/opt/relay-os/app/apps/community-engager/voltmem-domains.json`  
 and set `VOLTMEM_DOMAINS_FILE=/domains/community.json` in sidecar env. Details: [`README.md`](./README.md).
 
 - [ ] Health check OK
@@ -158,8 +159,8 @@ and set `VOLTMEM_DOMAINS_FILE=/domains/community.json` in sidecar env. Details: 
 ### 5a. Manual smoke (foreground)
 
 ```bash
-cd /opt/relay-community/app
-set -a && source /opt/relay-community/env/community.env && set +a
+cd /opt/relay-os/app
+set -a && source /opt/relay-os/env/community.env && set +a
 pnpm --filter @relay/apps-community-engager scheduler
 ```
 
@@ -179,19 +180,19 @@ whoami
 ```
 
 ```bash
-cd /opt/relay-community/app/deploy
-cp relay-community-scheduler.service.example relay-community-scheduler.service
+cd /opt/relay-os/app/deploy
+cp relay-os-scheduler.service.example relay-os-scheduler.service
 # Edit User=, Group=, HOME=, ExecStart= absolute node path
-sudo cp relay-community-scheduler.service /etc/systemd/system/
+sudo cp relay-os-scheduler.service /etc/systemd/system/
 sudo systemctl daemon-reload
-sudo systemctl enable --now relay-community-scheduler.service
-journalctl -u relay-community-scheduler.service -f
+sudo systemctl enable --now relay-os-scheduler.service
+journalctl -u relay-os-scheduler.service -f
 ```
 
-If you previously used the **morning timer** (`relay-community.timer` → one-shot `run-dev.js`) and cadence now lives in the ops daemon, disable the timer to avoid double runs:
+If you previously used the **morning timer** (`relay-os.timer` → one-shot `run-dev.js`) and cadence now lives in the ops daemon, disable the timer to avoid double runs:
 
 ```bash
-sudo systemctl disable --now relay-community.timer
+sudo systemctl disable --now relay-os.timer
 ```
 
 ---
@@ -206,18 +207,18 @@ Run admin as a system unit (same pattern as the ops daemon). Default bind is loo
 which node
 whoami
 
-cd /opt/relay-community/app/deploy
-cp relay-community-admin.service.example relay-community-admin.service
+cd /opt/relay-os/app/deploy
+cp relay-os-admin.service.example relay-os-admin.service
 # Edit User=, Group=, HOME=, ExecStart= absolute node path (same values as the scheduler unit)
-sudo cp relay-community-admin.service /etc/systemd/system/
+sudo cp relay-os-admin.service /etc/systemd/system/
 sudo systemctl daemon-reload
-sudo systemctl enable --now relay-community-admin.service
-systemctl status relay-community-admin.service --no-pager
+sudo systemctl enable --now relay-os-admin.service
+systemctl status relay-os-admin.service --no-pager
 ```
 
 ### 6b. Bind for Tailscale (recommended dogfood)
 
-In `/opt/relay-community/env/community.env` (or `/opt/relay-os/env/community.env`):
+In `/opt/relay-os/env/community.env`:
 
 ```bash
 ADMIN_HOST=0.0.0.0
@@ -225,8 +226,8 @@ ADMIN_HOST=0.0.0.0
 ```
 
 ```bash
-sudo systemctl restart relay-community-admin.service
-journalctl -u relay-community-admin.service -n 20 --no-pager
+sudo systemctl restart relay-os-admin.service
+journalctl -u relay-os-admin.service -n 20 --no-pager
 # expect: listening on http://0.0.0.0:8787
 ```
 
@@ -257,9 +258,9 @@ ssh -N -L 8787:127.0.0.1:8787 hsv
 Foreground escape hatch (debug only — stop the unit first):
 
 ```bash
-sudo systemctl stop relay-community-admin.service
-cd /opt/relay-community/app
-set -a && source /opt/relay-community/env/community.env && set +a
+sudo systemctl stop relay-os-admin.service
+cd /opt/relay-os/app
+set -a && source /opt/relay-os/env/community.env && set +a
 pnpm --filter @relay/apps-community-engager admin:store
 ```
 
@@ -269,10 +270,10 @@ pnpm --filter @relay/apps-community-engager admin:store
 
 | Check | How |
 |-------|-----|
-| Daemon up | `systemctl status relay-community-scheduler` / journal |
+| Daemon up | `systemctl status relay-os-scheduler` / journal |
 | Telegram ops | `/status`, `/help` (no HITL card pending) |
 | HITL | Trigger `/engage` or wait for cadence; Approve stays dry-run |
-| Admin | `systemctl is-active relay-community-admin`; `http://hsv:8787` (or tunnel); Schedules / Runs reflect ThinkPad files |
+| Admin | `systemctl is-active relay-os-admin`; `http://hsv:8787` (or tunnel); Schedules / Runs reflect ThinkPad files |
 | Cookie jar | No unexpected login wall on headless scout |
 
 Full smoke table: [`SMOKE.md`](./SMOKE.md).
@@ -283,7 +284,7 @@ Full smoke table: [`SMOKE.md`](./SMOKE.md).
 
 | Situation | Action |
 |-----------|--------|
-| New release | [`CHECKLIST.md`](./CHECKLIST.md) §§ B–E, then `systemctl restart relay-community-scheduler relay-community-admin` |
+| New release | [`CHECKLIST.md`](./CHECKLIST.md) §§ B–E, then `systemctl restart relay-os-scheduler relay-os-admin` |
 | CAPTCHA / expired jar | One-shot with `REDDIT_INTERSTITIAL_HITL=true` + remote desktop; see [`README.md`](./README.md) |
 | Pause cadence overnight | Telegram `/stop_cadence` (or Admin → Schedules) |
 | Live post | Only with `COMMUNITY_POST_MODE=auto`: flip `REDDIT_DRY_RUN=false` for a deliberate one-shot |
@@ -297,12 +298,27 @@ Full smoke table: [`SMOKE.md`](./SMOKE.md).
 
 ## Quick reference — copy/paste
 
+**systemd units (ThinkPad dogfood)**
+
+| Unit | Role | Typical state |
+|------|------|----------------|
+| `relay-os-scheduler.service` | Ops daemon (cadence + Telegram) | enabled, running |
+| `relay-os-admin.service` | Admin UI `:8787` | enabled, running |
+| `relay-os.service` / `relay-os.timer` | Legacy morning one-shot | disabled when daemon owns cadence |
+
 **ThinkPad — update + restart services**
 
 ```bash
-cd /opt/relay-community/app && git pull && pnpm install \
+cd /opt/relay-os/app && git pull && pnpm install \
   && pnpm --filter @relay/apps-community-engager... build
-sudo systemctl restart relay-community-scheduler.service relay-community-admin.service
+sudo systemctl restart relay-os-scheduler.service relay-os-admin.service
+```
+
+**Laptop — pull runs / data / journal for analysis**
+
+```bash
+./deploy/export-thinkpad-ce.sh
+# → .data/thinkpad-ce-export/{runs,data,journal.txt}
 ```
 
 **Laptop — admin / VoltMem (after [`CADDY.md`](./CADDY.md))**

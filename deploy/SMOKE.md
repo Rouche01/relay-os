@@ -30,11 +30,11 @@ pnpm start
 
 | # | Check | Pass criteria |
 |---|--------|----------------|
-| T1 | Trees + perms | `/opt/relay-community/data/cookies/reddit` exists, mode ≥700 on cookies dir |
+| T1 | Trees + perms | `/opt/relay-os/data/cookies/reddit` exists, mode ≥700 on cookies dir |
 | T2 | Chromium + deps | `playwright install chromium` + `install-deps` done as service user |
 | T3 | Manual one-shot | `node dist/run-dev.js` with sourced `community.env` → Telegram HITL |
 | T4 | Cookie jar writable | After `REDDIT_ENSURE_SESSION` or interstitial Approve, `*.storage.json` appears |
-| T5 | Timer dry-run | `systemctl start relay-community.service` → journal shows scout + draft; `REDDIT_DRY_RUN=true` |
+| T5 | One-shot / daemon dry-run | Prefer `journalctl -u relay-os-scheduler.service`; or `systemctl start relay-os.service` → scout + draft; `REDDIT_DRY_RUN=true` |
 | T5b | Notify-only timer | `COMMUNITY_POST_MODE=manual` + redditapis key → journal `source=redditapis` / `manual mode — skip write`; Telegram copy-paste card |
 | T6 | Unattended interstitial | Headless timer does **not** hang; blocked subs logged; run continues |
 | T6b | Decide overnight-safe | `DECIDE_BACKEND=heuristic` (or unset); no `JEV_API_KEY` required; journal shows `decide=heuristic` / no Jev hard-fail |
@@ -42,12 +42,12 @@ pnpm start
 
 ```bash
 # On host
-cd /opt/relay-community/app/apps/community-engager
-set -a && source /opt/relay-community/env/community.env && set +a
+cd /opt/relay-os/app/apps/community-engager
+set -a && source /opt/relay-os/env/community.env && set +a
 node dist/run-dev.js
-ls -la /opt/relay-community/data/cookies/reddit/
-sudo systemctl start relay-community.service
-journalctl -u relay-community.service -n 100 --no-pager
+ls -la /opt/relay-os/data/cookies/reddit/
+sudo systemctl start relay-os.service
+journalctl -u relay-os.service -n 100 --no-pager
 ```
 
 ## Safety gates
