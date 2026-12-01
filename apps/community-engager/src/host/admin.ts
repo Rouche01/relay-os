@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
  * CommunityEngager operator console — Actions + Allowlist + Jobs + Runs +
- * Authority + Post-watch + Schedules on @relay/admin-shell with independent
- * SourceConfig paths.
+ * Authority + Post-watch + Schedules + Personas on @relay/admin-shell with
+ * independent SourceConfig paths.
  */
 import path from "node:path";
 import { createRequire } from "node:module";
@@ -12,6 +12,7 @@ import { createCommunityActionsCollection } from "../admin/actions-collection.js
 import { createAllowlistCollection } from "../admin/allowlist-collection.js";
 import { createAuthorityCollection } from "../admin/authority-collection.js";
 import { createJobsCollection } from "../admin/jobs-collection.js";
+import { createCommunityPersonasCollection } from "../admin/personas-collection.js";
 import { createPostWatchCollection } from "../admin/post-watch-collection.js";
 import { createRunsCollection } from "../admin/runs-collection.js";
 import { createSchedulesCollection } from "../admin/schedules-collection.js";
@@ -21,6 +22,7 @@ import {
   assertFileSource,
   authoritySource,
   jobsSource,
+  personasSource,
   postWatchSource,
   runsSource,
   schedulesSource,
@@ -48,6 +50,7 @@ async function main(): Promise<void> {
   const authority = authoritySource();
   const postWatch = postWatchSource();
   const schedules = schedulesSource();
+  const personas = personasSource();
   assertFileSource(actions, "actions");
   assertFileSource(allowlist, "allowlist");
   assertFileSource(jobs, "jobs");
@@ -55,6 +58,7 @@ async function main(): Promise<void> {
   assertFileSource(authority, "authority");
   assertFileSource(postWatch, "post-watch");
   assertFileSource(schedules, "schedules");
+  assertFileSource(personas, "personas");
 
   const store = createActionStoreFromEnv();
   const host =
@@ -78,6 +82,7 @@ async function main(): Promise<void> {
       createAuthorityCollection(authority),
       createPostWatchCollection(postWatch),
       createSchedulesCollection(schedules),
+      createCommunityPersonasCollection(personas),
     ],
   });
 }

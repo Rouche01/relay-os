@@ -60,6 +60,8 @@ Help / presence / create prompts load packs from [`src/policy/persona.ts`](./src
 
 Set `personaEnabled` / `COMMUNITY_PERSONA_ENABLED=false` to fall back to static Voice-only prompts (kill switch). Playbook stays compliance-only (rules / plugs); personality is not per-sub in v1.
 
+Tune copy live in **Admin → Personas** (`packs.json` overrides). Draft resolve order: config/env persona id → active pack in `packs.json` → built-in `{lane}.default`. File overrides apply without redeploy; kill switch still skips personas entirely.
+
 ### HITL persona spot-check (help drafts)
 
 Before Approve, a fast pass on voice (not just promo):
@@ -355,6 +357,7 @@ Loopback admin (`@relay/admin-shell`) with app-owned adapters:
 | Authority | `{REDDIT_DATA_DIR}` | north-star score card — promoRatio, visibilityRate, replyRate, attributed activations |
 | Post-watch | `{REDDIT_DATA_DIR}` | queue watches (score, replies, phase); open a watch for check timeline; status=`sweeps` for sweep files |
 | Schedules | `{REDDIT_DATA_DIR}` | entrypoints + `schedules[]`; last/next from `schedules/*.evidence.json` when `pnpm scheduler` has run |
+| Personas | `COMMUNITY_PERSONAS_PATH` (default `{REDDIT_DATA_DIR}/personas/packs.json`) | edit lane stance/judgment/rhythm/bans/facts; **set_active**; **reset** to built-in (no redeploy) |
 
 ```bash
 pnpm --filter @relay/admin-shell build

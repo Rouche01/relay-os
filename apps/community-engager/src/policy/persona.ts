@@ -3,12 +3,19 @@
  * Playbook stays compliance-only (rules, plugs, megathreads); personality lives here.
  */
 
+import path from "node:path";
 import { ICP_RE } from "../reddit/scout/score.js";
+import { getCommunityConfig } from "../reddit/config.js";
 import {
   DEFAULT_ENGAGE_KIND,
   normalizeEngageKind,
   type EngageKind,
 } from "../types.js";
+import {
+  personasPacksPath,
+  readPersonaPacksSync,
+  type PersonaPacksFile,
+} from "./persona-packs-format.js";
 
 /**
  * Help-thread flavor for a short prompt overlay (no scout schema change).
@@ -149,22 +156,78 @@ export function getPersonaById(id: string): LanePersona | undefined {
   return BY_ID.get(key);
 }
 
+/** Default packs.json path from community config (or COMMUNITY_PERSONAS_PATH). */
+export function defaultPersonaPacksPath(
+  env: NodeJS.ProcessEnv = process.env
+): string {
+  const override = env.COMMUNITY_PERSONAS_PATH?.trim();
+  if (override) return path.resolve(override);
+  return personasPacksPath(getCommunityConfig().reddit.dataDir);
+}
+
 /**
- * Resolve a persona: explicit id if known, else lane default.
+ * Resolve effective persona from built-ins + a packs.json snapshot.
+ * Precedence: explicit id → activeByLane → `{lane}.default`,
+ * with file pack overriding built-in of the same id.
+ */
+export function resolvePersonaFromPacks(
+  file: PersonaPacksFile,
+  opts?: {
+    kind?: EngageKind | string | null;
+    personaId?: string | null;
+  }
+): LanePersona {
+  const lane = normalizeEngageKind(opts?.kind ?? DEFAULT_ENGAGE_KIND);
+  const requested =
+    String(opts?.personaId ?? "").trim() ||
+    file.activeByLane[lane]?.trim() ||
+    "";
+
+  const pick = (id: string): LanePersona | undefined => {
+    const fromFile = file.packs.find((p) => p.id === id);
+    if (fromFile) return fromFile;
+    return getPersonaById(id);
+  };
+
+  if (requested) {
+    const found = pick(requested);
+    if (found) {
+      return file.packs.find((p) => p.id === found.id) ?? found;
+    }
+  }
+
+  const fallback = personaForLane(lane);
+  return file.packs.find((p) => p.id === fallback.id) ?? fallback;
+}
+
+/**
+ * Resolve a persona: config/env id → packs.json active/override → built-in.
  * Unknown ids fall back to the lane pack (safe for config typos).
+ * `personaEnabled=false` is enforced by callers (draft-llm), not here.
  */
 export function resolvePersona(opts?: {
   kind?: EngageKind | string | null;
   personaId?: string | null;
+  /** Override packs.json path (tests). */
+  packsPath?: string | null;
+  /** Skip durable overrides (unit tests for built-ins only). */
+  skipFileOverrides?: boolean;
 }): LanePersona {
-  const lane = normalizeEngageKind(opts?.kind ?? DEFAULT_ENGAGE_KIND);
-  const id = String(opts?.personaId ?? "").trim();
-  if (id) {
-    const found = getPersonaById(id);
-    if (found && found.lane === lane) return found;
-    if (found) return found;
+  if (opts?.skipFileOverrides) {
+    const lane = normalizeEngageKind(opts?.kind ?? DEFAULT_ENGAGE_KIND);
+    const id = String(opts?.personaId ?? "").trim();
+    if (id) {
+      const found = getPersonaById(id);
+      if (found) return found;
+    }
+    return personaForLane(lane);
   }
-  return personaForLane(lane);
+  const packsPath = opts?.packsPath?.trim() || defaultPersonaPacksPath();
+  const file = readPersonaPacksSync(packsPath);
+  return resolvePersonaFromPacks(file, {
+    kind: opts?.kind,
+    personaId: opts?.personaId,
+  });
 }
 
 /** True when the pack allows no personal invention beyond the thread. */

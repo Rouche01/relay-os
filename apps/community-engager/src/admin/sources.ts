@@ -74,6 +74,16 @@ export function schedulesSource(env: NodeJS.ProcessEnv = process.env): SourceCon
   };
 }
 
+/** Lane persona packs (`personas/packs.json`). */
+export function personasSource(env: NodeJS.ProcessEnv = process.env): SourceConfig {
+  return {
+    driver: "file",
+    path:
+      env.COMMUNITY_PERSONAS_PATH?.trim() ||
+      path.join(resolveDataRoot(env), "personas", "packs.json"),
+  };
+}
+
 export function assertFileSource(source: SourceConfig, label: string): asserts source is {
   driver: "file";
   path: string;

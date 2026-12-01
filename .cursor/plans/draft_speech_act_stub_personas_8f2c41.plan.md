@@ -16,7 +16,7 @@ todos:
     status: completed
   - id: admin-personas
     content: "Phase B: Admin Draft personas collection — edit/select lane packs, persist under dataDir, resolvePersona reads overrides"
-    status: pending
+    status: completed
 isProject: false
 ---
 

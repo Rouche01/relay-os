@@ -62,14 +62,25 @@ describe("personaForLane / getPersonaById / resolvePersona", () => {
 
   it("resolvePersona prefers matching id, else lane default", () => {
     assert.equal(
-      resolvePersona({ kind: "presence", personaId: "presence.default" }).id,
+      resolvePersona({
+        kind: "presence",
+        personaId: "presence.default",
+        skipFileOverrides: true,
+      }).id,
       "presence.default"
     );
     assert.equal(
-      resolvePersona({ kind: "help", personaId: "unknown.pack" }).id,
+      resolvePersona({
+        kind: "help",
+        personaId: "unknown.pack",
+        skipFileOverrides: true,
+      }).id,
       "help.default"
     );
-    assert.equal(resolvePersona({ kind: "create" }).id, "create.default");
+    assert.equal(
+      resolvePersona({ kind: "create", skipFileOverrides: true }).id,
+      "create.default"
+    );
   });
 });
 
