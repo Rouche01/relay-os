@@ -9,6 +9,8 @@ import {
   TelegramFeedbackAdapter,
 } from "@relay/adapters-telegram";
 import type { FeedbackRequest } from "@relay/protocol";
+import { readPromoLedger } from "../src/policy/promo-ratio.js";
+import { readWarmupState } from "../src/policy/warmup.js";
 import { readPostWatchQueue } from "../src/stages/post-watch/post-watch.js";
 import {
   parseMarkPostedTelegramInput,
@@ -159,6 +161,53 @@ describe("tryMarkPostedFromTelegram", () => {
     const queue = await readPostWatchQueue(dir);
     assert.equal(queue.watches.length, 1);
     assert.equal(queue.watches[0]?.draftId, "reddit-1xazz5s");
+    assert.equal((await readWarmupState(dir)).helpCommentsPosted, 1);
+    assert.equal((await readPromoLedger(dir)).entries.length, 1);
+  });
+
+  it("primary replyToMessageId takes precedence over a different armed action", async () => {
+    dir = await mkdtemp(path.join(tmpdir(), "ce-tg-mark-"));
+    const nowMs = Date.parse("2026-12-01T12:00:00.000Z");
+    const store = new FileJsonActionStore({
+      filePath: path.join(dir, "actions.json"),
+    });
+    const registry = new NotifyCardRegistry({ dataDir: dir });
+
+    await seedAction(store, {
+      id: "reddit-card1",
+      threadUrl: "https://www.reddit.com/r/fashion/comments/card1/t1/",
+    });
+    await seedAction(store, {
+      id: "reddit-armed2",
+      threadUrl: "https://www.reddit.com/r/fashion/comments/armed2/t2/",
+    });
+    await registry.recordCard({
+      chatId: 42,
+      messageId: 700,
+      actionId: "reddit-card1",
+      threadUrl: "https://www.reddit.com/r/fashion/comments/card1/t1/",
+      nowMs,
+    });
+    await registry.armAwaiting(42, "reddit-armed2", { nowMs });
+
+    const out = await tryMarkPostedFromTelegram(
+      {
+        text: "https://www.reddit.com/r/fashion/comments/card1/t1/c1/",
+        replyToMessageId: 700,
+        chatId: 42,
+        userId: 42,
+      },
+      { registry, store, dataDir: dir, nowMs }
+    );
+
+    assert.equal(out.handled, true);
+    if (!out.handled || !out.ok) assert.fail("expected ok result");
+    assert.equal(out.resolvedBy, "reply");
+    assert.equal(out.actionId, "reddit-card1");
+    assert.equal((await store.get("reddit-card1"))?.status, "posted");
+    assert.equal((await store.get("reddit-armed2"))?.status, "approved");
+    // Unrelated arm for reddit-armed2 remains intact
+    assert.equal(await registry.peekAwaiting(42, { nowMs }), "reddit-armed2");
   });
 
   it("secondary: consumes armed awaitingUrlActionId when not replying to a card", async () => {
