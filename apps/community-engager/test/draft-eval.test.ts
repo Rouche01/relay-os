@@ -157,6 +157,13 @@ describe("draft eval stub smoke", () => {
     delete process.env.GEMINI_API_KEY;
     delete process.env.ANTHROPIC_API_KEY;
 
+    const tinyPng = {
+      dataUrl:
+        "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+      mimeType: "image/png",
+      sourceUrl: "https://i.redd.it/eval.png",
+      bytes: 68,
+    };
     for (const evalCase of DRAFT_EVAL_CASES) {
       const outcome = await draftReply(
         {
@@ -189,8 +196,18 @@ describe("draft eval stub smoke", () => {
         {
           forceIntensity0: evalCase.forceIntensity0,
           intensity: evalCase.intensity,
+          // Media cases need attached pixels or the skip gate fires.
+          ...(evalCase.opMediaHint
+            ? { loadImages: async () => [tinyPng] }
+            : {}),
         }
       );
+      assert.equal(
+        outcome.skipped,
+        false,
+        `${evalCase.id}: unexpected media skip`
+      );
+      if (outcome.skipped) continue;
       const scored = scoreDraft(outcome.draft, evalCase);
       assert.equal(
         scored.ok,

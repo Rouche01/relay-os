@@ -175,6 +175,7 @@ export function buildGoalChecklist(input: {
     input.jobs.every(
       (j) =>
         j.outcome === "failed" ||
+        j.outcome === "skipped" ||
         j.outcome === "unknown" ||
         ["approved", "edited", "aborted"].includes(j.outcome)
     );

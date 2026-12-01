@@ -19,6 +19,7 @@ export type JobOutcome =
   | "edited"
   | "aborted"
   | "failed"
+  | "skipped"
   | "unknown";
 
 export interface JobResult {
@@ -123,8 +124,14 @@ export function runSummaryFromFanout(
   const jobs: JobResult[] = fanout.children.map((child) => {
     const draft = child.itemId ? byId.get(child.itemId) : undefined;
     const hitl = child.hitlOutcome;
+    const draftEvidence = child.stageResults?.draft as DraftEvidence | undefined;
+    const mediaSkip =
+      draftEvidence?.imageFailReason === "skipped_gate" ||
+      (typeof child.error === "string" &&
+        child.error.startsWith("media_unresolved:"));
     let outcome: JobOutcome;
-    if (child.outcome === "failed") outcome = "failed";
+    if (mediaSkip) outcome = "skipped";
+    else if (child.outcome === "failed") outcome = "failed";
     else if (child.outcome === "aborted") outcome = "aborted";
     else if (hitl === "edited") outcome = "edited";
     else if (hitl === "approved" || child.outcome === "complete") {
@@ -133,19 +140,18 @@ export function runSummaryFromFanout(
 
     const execute = executeFromChild(child);
     const hitlEvidence = child.stageResults?.hitl as HitlEvidence | undefined;
-    const draftEvidence = child.stageResults?.draft as DraftEvidence | undefined;
     const memory = memoryFromChild(child);
 
     return {
       id: child.itemId ?? `job-${child.index + 1}`,
-      subreddit: draft?.subreddit ?? "?",
+      subreddit: draft?.subreddit ?? draftEvidence?.subreddit ?? "?",
       threadUrl: draft?.threadUrl ?? "",
       threadTitle: draft?.threadTitle ?? "",
       state: child.state,
       outcome,
       dryRun: execute?.dryRun,
       postedUrl: execute?.postedUrl,
-      error: child.error,
+      error: outcome === "skipped" ? child.error : child.error,
       draft: draftEvidence,
       hitl: hitlEvidence,
       execute,
@@ -153,10 +159,11 @@ export function runSummaryFromFanout(
     };
   });
 
+  const jobSkipped = jobs.filter((j) => j.outcome === "skipped").length;
   const summary: RunSummary = {
     runState,
     scouted: opportunities.length,
-    skipped: fanout.skipped,
+    skipped: fanout.skipped + jobSkipped,
     jobs,
     approved: jobs.filter(
       (j) => j.outcome === "approved" || j.outcome === "edited"

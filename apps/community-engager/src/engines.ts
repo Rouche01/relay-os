@@ -83,9 +83,22 @@ export function createLlmDraftEngine(): ExecutionEngine {
       }
       const overrides = action.params.overrides as DraftReplyOptions | undefined;
       const outcome = await draftReply(draft, overrides);
+      if (outcome.skipped) {
+        return {
+          success: true,
+          data: {
+            skipped: true,
+            reason: outcome.reason,
+            media: outcome.media,
+            id: outcome.id,
+            subreddit: outcome.subreddit,
+          },
+        };
+      }
       return {
         success: true,
         data: {
+          skipped: false,
           draft: outcome.draft,
           provider: outcome.provider,
           media: outcome.media,

@@ -145,6 +145,8 @@ describe("draftReply soft-CTA stubs", () => {
       intensity: 1,
       lpBaseUrl: "https://gostylens.app",
     });
+    assert.equal(outcome.skipped, false);
+    if (outcome.skipped) return;
     assert.equal(outcome.draft.intensity, 1);
     assert.match(outcome.draft.draftText, /GoStylens/);
     assert.doesNotMatch(outcome.draft.draftText, /https?:\/\//i);
@@ -163,6 +165,8 @@ describe("draftReply soft-CTA stubs", () => {
         maxPlugsPerWeek: 2,
       },
     });
+    assert.equal(outcome.skipped, false);
+    if (outcome.skipped) return;
     assert.equal(outcome.draft.intensity, 2);
     assert.match(outcome.draft.draftText, /disclosure|founder/i);
     assert.match(outcome.draft.draftText, /gostylens\.app\/start/);

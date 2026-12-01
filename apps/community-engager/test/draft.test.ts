@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import { afterEach, describe, it } from "node:test";
-import { draftReply, stripEmDashes } from "../src/stages/draft/drafter.js";
+import {
+  draftReply,
+  isDraftSkipped,
+  stripEmDashes,
+} from "../src/stages/draft/drafter.js";
+import type { FetchedOpImage } from "../src/stages/draft/op-image.js";
 import type { LlmClient } from "@relay/llm";
 import {
   buildDraftPrompt,
@@ -478,12 +483,22 @@ describe("stripEmDashes", () => {
   });
 });
 
+const TINY_PNG: FetchedOpImage = {
+  dataUrl:
+    "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+  mimeType: "image/png",
+  sourceUrl: "https://i.redd.it/tiny.png",
+  bytes: 68,
+};
+
 describe("draftReply stub fallback", () => {
   it("uses the stub when the selected provider has no API key", async () => {
     delete process.env.GEMINI_API_KEY;
     delete process.env.ANTHROPIC_API_KEY;
     delete process.env.COMMUNITY_DRAFT_LLM;
     const outcome = await draftReply(draft());
+    assert.equal(outcome.skipped, false);
+    if (outcome.skipped) return;
     assert.equal(outcome.provider, "stub");
     assert.equal(outcome.draft.status, "pending_approval");
     assert.equal(outcome.draft.draftProvider, "stub");
@@ -502,6 +517,8 @@ describe("draftReply stub fallback", () => {
     const outcome = await draftReply(draft(), {
       text: "Edited by the human — still casual.",
     });
+    assert.equal(outcome.skipped, false);
+    if (outcome.skipped) return;
     assert.equal(outcome.provider, "stub");
     assert.equal(outcome.draft.draftProvider, "stub");
     assert.equal(outcome.draft.draftModel, "stub");
@@ -515,16 +532,72 @@ describe("draftReply stub fallback", () => {
     const outcome = await draftReply(
       draft({
         kind: "presence",
-        threadTitle: "Fit check — navy trousers + white tee for drinks?",
+        threadTitle: "Navy trousers + white tee for drinks?",
+        opText: "Going out after work; not sure if this is too casual.",
         intensity: 1,
-        opMediaHint: "OP included photo(s).",
       })
     );
+    assert.equal(outcome.skipped, false);
+    if (outcome.skipped) return;
     assert.equal(outcome.provider, "stub");
     assert.equal(outcome.draft.intensity, 0);
     assert.match(outcome.draft.draftText, /drinks/i);
     assert.doesNotMatch(outcome.draft.draftText, /GoStylens/i);
     assert.ok(presenceForcesIntensity0(outcome.draft));
+  });
+
+  it("skips media-led drafts when no pixels attach", async () => {
+    delete process.env.GEMINI_API_KEY;
+    delete process.env.ANTHROPIC_API_KEY;
+    const outcome = await draftReply(
+      draft({
+        opMediaHint: "OP included photo(s).",
+        postUrl: "https://www.reddit.com/gallery/abc",
+        threadTitle: "Fit check gallery",
+      }),
+      { loadImages: async () => [] }
+    );
+    assert.ok(isDraftSkipped(outcome));
+    if (!outcome.skipped) return;
+    assert.equal(outcome.reason, "media_unresolved");
+    assert.equal(outcome.media.imageAttached, false);
+    assert.ok(outcome.media.imageFailReason);
+  });
+
+  it("LLM path proceeds when media-led and pixels attach", async () => {
+    const fake: LlmClient = {
+      provider: "anthropic",
+      async completeJson(req) {
+        const parts = req.messages[0]?.content;
+        assert.ok(Array.isArray(parts));
+        return {
+          text: JSON.stringify({
+            draftText: "Those loafers with the navy trousers work for drinks.",
+            intensity: 0,
+          }),
+          provider: "anthropic",
+          model: "claude-sonnet-4-5",
+        };
+      },
+    };
+    process.env.ANTHROPIC_API_KEY = "test-key";
+    process.env.COMMUNITY_DRAFT_LLM = "anthropic";
+    // draftReply builds its own client — inject via generate path by stubbing load only
+    // and using text override is wrong. Use generateDraftViaLlm directly above already.
+    // Here: draftReply with no API would skip or stub; with key it creates real client.
+    // So call generateDraftViaLlm for attach path; draftReply skip covered above.
+    const parsed = await generateDraftViaLlm({
+      draft: draft({
+        opMediaHint: "OP included photo(s).",
+        imageUrl: "https://i.redd.it/tiny.png",
+      }),
+      client: fake,
+      loadImages: async () => [TINY_PNG],
+    });
+    assert.equal(parsed.imageAttached, true);
+    assert.match(parsed.draftText, /loafers|trousers|drinks/i);
+    delete process.env.ANTHROPIC_API_KEY;
+    delete process.env.COMMUNITY_DRAFT_LLM;
   });
 });
 

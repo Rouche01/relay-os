@@ -188,6 +188,8 @@ describe("draftReply promo block", () => {
       intensity: 1,
       forceIntensity0: true,
     });
+    assert.equal(outcome.skipped, false);
+    if (outcome.skipped) return;
     assert.equal(outcome.draft.intensity, 0);
     assert.doesNotMatch(outcome.draft.draftText, /GoStylens/i);
   });

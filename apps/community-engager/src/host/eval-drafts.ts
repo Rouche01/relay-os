@@ -99,11 +99,30 @@ async function main(): Promise<void> {
     `${pad("id", 24)} ${pad("ok", 4)} ${pad("prov", 8)} ${pad("model", 18)} findings`
   );
 
+  const tinyPng = {
+    dataUrl:
+      "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+    mimeType: "image/png",
+    sourceUrl: "https://i.redd.it/eval.png",
+    bytes: 68,
+  };
+
   for (const evalCase of DRAFT_EVAL_CASES) {
     const outcome = await draftReply(caseToSkeleton(evalCase), {
       forceIntensity0: evalCase.forceIntensity0,
       intensity: evalCase.intensity,
+      ...(evalCase.opMediaHint
+        ? { loadImages: async () => [tinyPng] }
+        : {}),
     });
+    if (outcome.skipped) {
+      failCount += 1;
+      console.log(
+        `${pad(evalCase.id, 24)} ${pad("SKIP", 4)} ` +
+          `${pad("—", 8)} ${pad(outcome.reason, 18)} media_unresolved`
+      );
+      continue;
+    }
     const scored = scoreDraft(outcome.draft, evalCase);
     if (!scored.ok) failCount += 1;
     warnCount += scored.findings.filter((f) => f.severity === "warn").length;

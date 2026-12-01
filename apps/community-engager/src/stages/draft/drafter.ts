@@ -11,6 +11,7 @@ import {
   buildDraftMediaEvidence,
   type DraftMediaEvidence,
 } from "./media-evidence.js";
+import { loadDraftOpImages, type FetchedOpImage } from "./op-image.js";
 import {
   clampIntensityToPlaybook,
   DEFAULT_PLAYBOOK,
@@ -31,11 +32,42 @@ import { buildJobUtm } from "../execute/utm.js";
 export { stripEmDashes } from "./strip-em-dashes.js";
 export type { DraftMediaEvidence } from "./media-evidence.js";
 
-export interface DraftReplyOutcome {
-  draft: CommunityDraft;
-  provider: DraftProvider;
-  /** Detect vs attach — always set for durable run evidence. */
-  media: DraftMediaEvidence;
+/** Prefix for thrown job errors / run-summary mapping. */
+export const MEDIA_UNRESOLVED_PREFIX = "media_unresolved";
+
+export type DraftSkipReason = "media_unresolved";
+
+export type DraftReplyOutcome =
+  | {
+      skipped: false;
+      draft: CommunityDraft;
+      provider: DraftProvider;
+      media: DraftMediaEvidence;
+    }
+  | {
+      skipped: true;
+      reason: DraftSkipReason;
+      media: DraftMediaEvidence;
+      id: string;
+      subreddit: string;
+    };
+
+export function isDraftSkipped(
+  outcome: DraftReplyOutcome
+): outcome is Extract<DraftReplyOutcome, { skipped: true }> {
+  return outcome.skipped === true;
+}
+
+export function isMediaUnresolvedError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err);
+  return msg.startsWith(`${MEDIA_UNRESOLVED_PREFIX}:`);
+}
+
+export function formatMediaUnresolvedError(
+  subreddit: string,
+  id: string
+): string {
+  return `${MEDIA_UNRESOLVED_PREFIX}: r/${subreddit} id=${id}`;
 }
 
 export interface DraftReplyOptions {
@@ -58,13 +90,17 @@ export interface DraftReplyOptions {
   playbook?: SubredditPlaybook;
   /** When true, force intensity 0 (e.g. max plugs/week reached). */
   plugsWeekBlocked?: boolean;
+  /** Injected OP image loader (tests / skip-gate reuse). */
+  loadImages?: typeof loadDraftOpImages;
 }
 
 /**
  * Draft a reply. Uses COMMUNITY_DRAFT_LLM (gemini|anthropic) when that
  * provider’s API key is set and no text override was supplied; otherwise the stub.
- * API or validation failure falls back to the stub.
- * Soft-CTA shaping runs on every path (help first; 1=mention; 2=disclose+LP).
+ *
+ * Media-led opportunities without attached OP pixels are **skipped** (no LLM,
+ * no “can’t see photos” stub). API failure on text-only threads still falls
+ * back to the stub; soft-CTA shaping runs on every non-skip path.
  */
 export async function draftReply(
   draft: CommunityDraft,
@@ -91,7 +127,66 @@ export async function draftReply(
     intensity = 0;
   }
 
-  if (!overrides?.text && draftLlmConfigured()) {
+  // Human text override bypasses the media skip gate (already reviewed).
+  if (overrides?.text) {
+    const media = buildDraftMediaEvidence({
+      draft,
+      imageCount: 0,
+      loadSkipped: true,
+    });
+    return {
+      skipped: false,
+      provider: "stub",
+      media,
+      draft: finalizeDraft(
+        {
+          ...draft,
+          draftText: overrides.text,
+          intensity: forceIntensity0 ? 0 : intensity,
+          status: "pending_approval",
+          draftProvider: "stub",
+          draftModel: "stub",
+        },
+        { forceIntensity0, lpBaseUrl, playbook }
+      ),
+    };
+  }
+
+  const loadImages = overrides?.loadImages ?? loadDraftOpImages;
+  let images: FetchedOpImage[] = [];
+  let loadThrew = false;
+  try {
+    images = await loadImages(draft);
+  } catch (err) {
+    loadThrew = true;
+    console.warn(
+      `[draft:image] load failed before gate:`,
+      err instanceof Error ? err.message : err
+    );
+  }
+
+  const media = buildDraftMediaEvidence({
+    draft,
+    imageCount: images.length,
+    loadThrew,
+  });
+  const mediaLed = media.opMediaKind !== "none";
+
+  if (mediaLed && images.length === 0) {
+    const skippedMedia: DraftMediaEvidence = {
+      ...media,
+      imageFailReason: media.imageFailReason ?? "skipped_gate",
+    };
+    return {
+      skipped: true,
+      reason: "media_unresolved",
+      media: skippedMedia,
+      id: draft.id,
+      subreddit: draft.subreddit,
+    };
+  }
+
+  if (draftLlmConfigured()) {
     const providerId = resolveDraftLlmProvider();
     try {
       const client = createDraftLlmClient();
@@ -102,6 +197,8 @@ export async function draftReply(
         warmupActive: forceIntensity0,
         lpBaseUrl,
         playbook,
+        // Reuse the gate load so resolve+fetch run once.
+        loadImages: async () => images,
       });
       const provider: DraftProvider =
         llm.provider === "anthropic" ? "anthropic" : "gemini";
@@ -109,17 +206,31 @@ export async function draftReply(
         typeof llm.model === "string" && llm.model.trim()
           ? llm.model.trim()
           : provider;
-      const media: DraftMediaEvidence = {
-        opMediaKind: llm.opMediaKind ?? "none",
+      const llmMedia: DraftMediaEvidence = {
+        opMediaKind: llm.opMediaKind ?? media.opMediaKind,
         imageAttached: Boolean(llm.imageAttached),
-        imageCount: llm.imageCount ?? 0,
+        imageCount: llm.imageCount ?? images.length,
         ...(llm.imageFailReason
           ? { imageFailReason: llm.imageFailReason }
           : {}),
       };
+      // Attach evaporated mid-flight — still skip (no mediaLed stub).
+      if (mediaLed && !llmMedia.imageAttached) {
+        return {
+          skipped: true,
+          reason: "media_unresolved",
+          media: {
+            ...llmMedia,
+            imageFailReason: llmMedia.imageFailReason ?? "skipped_gate",
+          },
+          id: draft.id,
+          subreddit: draft.subreddit,
+        };
+      }
       return {
+        skipped: false,
         provider,
-        media,
+        media: llmMedia,
         draft: finalizeDraft(
           {
             ...draft,
@@ -134,39 +245,48 @@ export async function draftReply(
       };
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
+      if (mediaLed) {
+        // Never fall back to “can’t see photos” stub on media-led threads.
+        console.error(
+          `[draft] ${providerId} failed on media-led; skip (${message})`
+        );
+        return {
+          skipped: true,
+          reason: "media_unresolved",
+          media: {
+            ...media,
+            imageFailReason: media.imageFailReason ?? "skipped_gate",
+          },
+          id: draft.id,
+          subreddit: draft.subreddit,
+        };
+      }
       console.error(
         `[draft] ${providerId} failed; using stub (${message})`
       );
     }
   }
 
-  const text =
-    overrides?.text ??
-    (presenceLane
-      ? buildPresenceStubDraft({
-          title: draft.threadTitle,
-          opText: draft.opText ?? fixture?.opText ?? "",
-          mediaLed: Boolean(draft.opMediaHint),
-        })
-      : buildStubDraft({
-          title: draft.threadTitle,
-          opText: draft.opText ?? fixture?.opText ?? "",
-          intensity: forceIntensity0 ? 0 : intensity,
-          subreddit: draft.subreddit,
-          memoryHint: Boolean(memoryBlock),
-          lpBaseUrl,
-          campaign: draft.utmCampaign,
-          mediaLed: Boolean(draft.opMediaHint),
-        }));
-
-  // Stub / text-override path does not fetch OP pixels; classify detect only.
-  const media = buildDraftMediaEvidence({
-    draft,
-    imageCount: 0,
-    loadSkipped: true,
-  });
+  // Stub only for text-only threads (or media with pixels already attached).
+  const text = presenceLane
+    ? buildPresenceStubDraft({
+        title: draft.threadTitle,
+        opText: draft.opText ?? fixture?.opText ?? "",
+        mediaLed: false,
+      })
+    : buildStubDraft({
+        title: draft.threadTitle,
+        opText: draft.opText ?? fixture?.opText ?? "",
+        intensity: forceIntensity0 ? 0 : intensity,
+        subreddit: draft.subreddit,
+        memoryHint: Boolean(memoryBlock),
+        lpBaseUrl,
+        campaign: draft.utmCampaign,
+        mediaLed: false,
+      });
 
   return {
+    skipped: false,
     provider: "stub",
     media,
     draft: finalizeDraft(
@@ -244,7 +364,7 @@ export function applyWarmupClamp(
     ? buildPresenceStubDraft({
         title,
         opText: stubCtx?.opText ?? draft.opText ?? "",
-        mediaLed: Boolean(draft.opMediaHint),
+        mediaLed: false,
       })
     : buildStubDraft({
         title,

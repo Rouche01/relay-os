@@ -30,11 +30,17 @@ import {
 } from "./reddit/write/computer-challenge-session.js";
 import type { ComputerRunSession } from "./reddit/write/computer-run-session.js";
 import { draftToFeedbackContext } from "./decide/feedback-map.js";
-import { applyWarmupClamp, draftReply } from "./stages/draft/drafter.js";
+import {
+  applyWarmupClamp,
+  draftReply,
+  formatMediaUnresolvedError,
+  isDraftSkipped,
+} from "./stages/draft/drafter.js";
 import {
   buildDraftMediaEvidence,
   type DraftMediaEvidence,
 } from "./stages/draft/media-evidence.js";
+import { loadDraftOpImages } from "./stages/draft/op-image.js";
 import {
   formatPromoRatioLog,
   readPromoLedger,
@@ -2975,6 +2981,31 @@ export class CommunityEngagerController implements AppController {
     let draftMedia: DraftMediaEvidence | undefined;
     // Create-lane already remodeled title+body in the parent create stage.
     if (draftKind === "create" && top.draftText?.trim()) {
+      let createImages: Awaited<ReturnType<typeof loadDraftOpImages>> = [];
+      let createLoadThrew = false;
+      try {
+        createImages = await loadDraftOpImages(top);
+      } catch {
+        createLoadThrew = true;
+      }
+      draftMedia = buildDraftMediaEvidence({
+        draft: top,
+        imageCount: createImages.length,
+        loadThrew: createLoadThrew,
+      });
+      if (draftMedia.opMediaKind !== "none" && createImages.length === 0) {
+        draftMedia = {
+          ...draftMedia,
+          imageFailReason: draftMedia.imageFailReason ?? "skipped_gate",
+        };
+        this.recordDraftSkip(ctx, top, draftMedia, {
+          memoryBlock,
+          warmup,
+          promo,
+          cadence,
+        });
+        throw new Error(formatMediaUnresolvedError(top.subreddit, top.id));
+      }
       drafted = {
         ...top,
         intensity: 0,
@@ -2983,11 +3014,6 @@ export class CommunityEngagerController implements AppController {
         draftModel: top.draftModel ?? "stub",
       };
       provider = drafted.draftProvider ?? "stub";
-      draftMedia = buildDraftMediaEvidence({
-        draft: top,
-        imageCount: 0,
-        loadSkipped: true,
-      });
       console.log("[draft] create lane — keeping remodeled body (skip reply LLM)");
     } else if (engine?.type === "llm") {
       const result = await engine.execute({
@@ -2997,7 +3023,28 @@ export class CommunityEngagerController implements AppController {
           overrides: draftOverrides,
         },
       });
-      if (!result.success || !result.data?.draft) {
+      if (!result.success) {
+        throw new Error(result.error ?? "llm draft_reply failed");
+      }
+      const mediaData = result.data?.media as DraftMediaEvidence | undefined;
+      if (mediaData && typeof mediaData.opMediaKind === "string") {
+        draftMedia = mediaData;
+      }
+      if (result.data?.skipped === true) {
+        this.recordDraftSkip(
+          ctx,
+          top,
+          draftMedia ??
+            buildDraftMediaEvidence({
+              draft: top,
+              imageCount: 0,
+              imageFailReason: "skipped_gate",
+            }),
+          { memoryBlock, warmup, promo, cadence }
+        );
+        throw new Error(formatMediaUnresolvedError(top.subreddit, top.id));
+      }
+      if (!result.data?.draft) {
         throw new Error(result.error ?? "llm draft_reply failed");
       }
       drafted = result.data.draft as CommunityDraft;
@@ -3009,12 +3056,17 @@ export class CommunityEngagerController implements AppController {
       ) {
         provider = engineProvider;
       }
-      const mediaData = result.data.media as DraftMediaEvidence | undefined;
-      if (mediaData && typeof mediaData.opMediaKind === "string") {
-        draftMedia = mediaData;
-      }
     } else {
       const outcome = await draftReply(top, draftOverrides);
+      if (isDraftSkipped(outcome)) {
+        this.recordDraftSkip(ctx, top, outcome.media, {
+          memoryBlock,
+          warmup,
+          promo,
+          cadence,
+        });
+        throw new Error(formatMediaUnresolvedError(top.subreddit, top.id));
+      }
       drafted = outcome.draft;
       provider = outcome.provider;
       draftMedia = outcome.media;
@@ -3502,6 +3554,59 @@ export class CommunityEngagerController implements AppController {
     delete ctx.hitlRequestedAt;
     if (typeof started !== "number") return undefined;
     return Math.max(0, Date.now() - started);
+  }
+
+  /**
+   * Persist draft evidence for a media skip and log — no pending_approval write.
+   * Caller then throws {@link formatMediaUnresolvedError} so the fanout child fails
+   * and {@link runSummaryFromFanout} remaps to outcome `skipped`.
+   */
+  private recordDraftSkip(
+    ctx: AgentContext,
+    draft: CommunityDraft,
+    media: DraftMediaEvidence,
+    meta: {
+      memoryBlock?: string;
+      warmup: WarmupStatus;
+      promo: PromoRatioStatus;
+      cadence: CadenceStatus;
+    }
+  ): void {
+    const draftedKind = engageKindOf(draft);
+    const laneScore = draftScoreSummary(draft);
+    const draftEvidence: DraftEvidence = {
+      id: draft.id,
+      subreddit: draft.subreddit,
+      kind: draftedKind,
+      scoreTotal: laneScore.total,
+      intensity: draft.intensity,
+      memoryUsed: Boolean(meta.memoryBlock),
+      memoryChars: meta.memoryBlock?.length ?? 0,
+      provider: "stub",
+      draftChars: 0,
+      warmupActive: meta.warmup.active,
+      ...(meta.warmup.active && meta.warmup.reasons.length
+        ? { warmupReasons: meta.warmup.reasons }
+        : {}),
+      promoBlocked: meta.promo.blockPromo,
+      promoWarned: meta.promo.warnPromo,
+      promoRatio: meta.promo.currentRatio,
+      cadenceHelpRemaining: meta.cadence.helpRemaining,
+      cadencePromoRemaining: meta.cadence.promoRemaining,
+      opMediaKind: media.opMediaKind,
+      imageAttached: false,
+      imageCount: 0,
+      imageFailReason: media.imageFailReason ?? "skipped_gate",
+    };
+    ctx.stageResults = {
+      ...(ctx.stageResults ?? {}),
+      draft: draftEvidence,
+    };
+    console.log(
+      `[draft] skip media_unresolved r/${draft.subreddit} id=${draft.id}` +
+        ` kind=${draftedKind} media=${media.opMediaKind}` +
+        (media.imageFailReason ? ` imageFail=${media.imageFailReason}` : "")
+    );
   }
 
   private recordJobHitl(ctx: AgentContext, outcome: string): void {
