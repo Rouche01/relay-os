@@ -18,7 +18,25 @@ describe("normalizeCommentPermalink", () => {
       "https://www.reddit.com/r/capsulewardrobe/comments/1xazz5s/title/abc123/"
     );
     assert.match(u, /reddit\.com\/r\/capsulewardrobe/);
+    assert.match(u, /abc123/);
     assert.doesNotMatch(u, /\/$/);
+  });
+
+  it("accepts /comment/<id> deep links", () => {
+    const u = normalizeCommentPermalink(
+      "https://www.reddit.com/r/fashion/comments/1xadcmv/comment/phy6av1"
+    );
+    assert.match(u, /phy6av1/);
+  });
+
+  it("rejects thread-only permalinks (no comment id)", () => {
+    assert.throws(
+      () =>
+        normalizeCommentPermalink(
+          "https://www.reddit.com/r/malefashionadvice/comments/1x6siei/how_can_i_tell/"
+        ),
+      /comment permalink with an id/
+    );
   });
 
   it("rejects empty", () => {

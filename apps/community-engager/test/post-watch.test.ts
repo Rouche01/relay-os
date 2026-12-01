@@ -236,6 +236,30 @@ describe("fetchRedditComment via redditapis", () => {
     assert.equal(result.comment?.replies.length, 1);
     assert.equal(result.comment?.replies[0]?.body, "nice tip");
   });
+
+  it("does not fall back to public JSON when redditapis is configured but URL has no comment id", async () => {
+    let fetchCalls = 0;
+    globalThis.fetch = (async () => {
+      fetchCalls += 1;
+      return new Response("forbidden", { status: 403 });
+    }) as typeof fetch;
+
+    const result = await fetchRedditComment(
+      "https://www.reddit.com/r/test/comments/abc/thread_title_only/",
+      {
+        redditApis: {
+          apiKey: "test-key",
+          baseUrl: "https://api.redditapis.com",
+          configured: true,
+        },
+      }
+    );
+
+    assert.equal(fetchCalls, 0);
+    assert.equal(result.ok, false);
+    assert.equal(result.source, "redditapis");
+    assert.match(result.error ?? "", /comment id missing/i);
+  });
 });
 
 describe("post-watch enroll + process", () => {

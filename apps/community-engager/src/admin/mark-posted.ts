@@ -4,6 +4,7 @@
  */
 import type { ActionRecord, ActionStore } from "@relay/action-store";
 import { getCommunityConfig } from "../reddit/config.js";
+import { bareCommentIdFromPermalink } from "../reddit/write/comment-fetch.js";
 import {
   normalizePromoIntensity,
   recordPostCommitted,
@@ -27,7 +28,7 @@ function payloadOf(record: ActionRecord): Record<string, unknown> {
     : {};
 }
 
-/** Normalize / validate a Reddit comment permalink. */
+/** Normalize / validate a Reddit comment permalink (must include comment id). */
 export function normalizeCommentPermalink(raw: string): string {
   const url = raw.trim();
   if (!url) {
@@ -44,8 +45,16 @@ export function normalizeCommentPermalink(raw: string): string {
   if (!/reddit\.com\//i.test(absolute)) {
     throw new Error("postedUrl must be a reddit.com permalink");
   }
-  // Prefer comment deep links; thread-only still enrolls but reply detection is weaker.
-  return absolute.split("?")[0]!.replace(/\/$/, "");
+  const normalized = absolute.split("?")[0]!.replace(/\/$/, "");
+  // Thread-only URLs force public www JSON (403 on many hosts). Require a
+  // comment deep link so redditapis comment-by-id / reply detection can work.
+  if (!bareCommentIdFromPermalink(normalized)) {
+    throw new Error(
+      "postedUrl must be a comment permalink with an id " +
+        "(…/comments/<post>/…/<commentId> or …/comment/<id>), not the thread alone"
+    );
+  }
+  return normalized;
 }
 
 /**

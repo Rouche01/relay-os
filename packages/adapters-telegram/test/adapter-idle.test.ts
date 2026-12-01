@@ -366,7 +366,10 @@ describe("TelegramFeedbackAdapter idle ops", () => {
       { actionId: "reddit-manual1", userId: 42, messageId: 99 },
     ]);
     assert.deepEqual(callbackAnswers, [
-      { id: "cq-mark-1", text: "Send the comment link now" },
+      {
+        id: "cq-mark-1",
+        text: "Send the comment permalink (…/comment/<id>)",
+      },
     ]);
     assert.equal(adapter.hasPendingHitl(), true);
 

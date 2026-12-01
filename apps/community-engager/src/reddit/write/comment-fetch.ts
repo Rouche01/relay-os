@@ -91,6 +91,15 @@ export async function fetchRedditComment(
     if (bareId) {
       return fetchCommentViaRedditApis(opts!.redditApis!, bareId, timeoutMs);
     }
+    // Do not fall back to www.reddit.com JSON when keyed reads are expected —
+    // that path returns HTTP 403 on many deploy IPs (ThinkPad dogfood).
+    return {
+      ok: false,
+      error:
+        "comment id missing from permalink; cannot use redditapis " +
+        "(pass …/comments/<post>/…/<commentId> or …/comment/<id>)",
+      source: "redditapis",
+    };
   }
 
   return fetchCommentViaPublicJson(permalink, {

@@ -331,7 +331,10 @@ export class TelegramFeedbackAdapter implements FeedbackAdapter {
             ? { messageId: cq.message.message_id }
             : {}),
         });
-        await this.client.answerCallbackQuery(cq.id, "Send the comment link now");
+        await this.client.answerCallbackQuery(
+          cq.id,
+          "Send the comment permalink (…/comment/<id>)"
+        );
       } catch (err) {
         console.error("[telegram-adapter] onMarkPostedArm failed:", err);
         await this.client.answerCallbackQuery(cq.id, "Could not arm mark-posted");

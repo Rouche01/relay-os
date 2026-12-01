@@ -188,6 +188,11 @@ async function main(): Promise<void> {
     });
     telegram.setOnMarkPostedArm(async (actionId, info) => {
       await cardRegistry.armAwaiting(info.userId, actionId);
+      await telegram.notify(
+        `Mark posted armed for ${actionId}.\n` +
+          `Send the Reddit comment permalink next ` +
+          `(…/comments/<post>/…/<commentId> or …/comment/<id>), not the thread.`
+      );
     });
     telegram.setOnIdleMessage(async (ctx) => {
       const marked = await tryMarkPostedFromTelegram(ctx, {
