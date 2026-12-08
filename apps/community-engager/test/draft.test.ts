@@ -394,7 +394,7 @@ describe("generateDraftViaLlm", () => {
             intensity: 0,
           }),
           provider: "anthropic",
-          model: "claude-sonnet-4-5",
+          model: "claude-sonnet-5-5",
         };
       },
     };
@@ -404,7 +404,7 @@ describe("generateDraftViaLlm", () => {
       loadImages: async () => [],
     });
     assert.equal(parsed.provider, "anthropic");
-    assert.equal(parsed.model, "claude-sonnet-4-5");
+    assert.equal(parsed.model, "claude-sonnet-5-5");
     assert.match(parsed.draftText, /shirts you already named/);
     assert.equal(parsed.intensity, 0);
     assert.equal(parsed.opMediaKind, "none");
@@ -661,7 +661,7 @@ describe("draftReply stub fallback", () => {
             intensity: 0,
           }),
           provider: "anthropic",
-          model: "claude-sonnet-4-5",
+          model: "claude-sonnet-5-5",
         };
       },
     };

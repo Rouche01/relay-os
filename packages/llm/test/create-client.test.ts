@@ -27,7 +27,7 @@ describe("parseLlmProviderId", () => {
 describe("defaults", () => {
   it("exports stable default models", () => {
     assert.equal(DEFAULT_GEMINI_MODEL, "gemini-2.5-flash");
-    assert.equal(DEFAULT_ANTHROPIC_MODEL, "claude-sonnet-4-5");
+    assert.equal(DEFAULT_ANTHROPIC_MODEL, "claude-sonnet-5-5");
   });
 });
 

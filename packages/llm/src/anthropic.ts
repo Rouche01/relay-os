@@ -12,8 +12,6 @@ import {
   splitSystemMessages,
 } from "./content-parts.js";
 
-const TOOL_NAME = "emit_json";
-
 type AnthropicMediaType =
   | "image/jpeg"
   | "image/png"
@@ -118,12 +116,35 @@ function splitMessages(messages: LlmMessage[]): {
   return { system, messages: merged };
 }
 
-function asInputSchema(
+function asObjectSchema(
   schema: Record<string, unknown>
-): Record<string, unknown> {
-  // Anthropic tools expect JSON Schema with type object at top level.
-  if (schema.type) return schema;
+): Record<string, unknown> & { type: "object" } {
+  // Anthropic JSON-schema output expects a top-level object schema.
+  if (schema.type === "object") {
+    return schema as Record<string, unknown> & { type: "object" };
+  }
   return { type: "object", ...schema };
+}
+
+/**
+ * Text content when the SDK could not populate `parsed_output` (rare).
+ * Prefer structured `output_config` parse results.
+ */
+function textFromMessageContent(content: unknown): string | undefined {
+  if (!Array.isArray(content)) return undefined;
+  const texts: string[] = [];
+  for (const block of content) {
+    if (
+      block &&
+      typeof block === "object" &&
+      (block as { type?: string }).type === "text" &&
+      typeof (block as { text?: unknown }).text === "string"
+    ) {
+      const t = (block as { text: string }).text.trim();
+      if (t) texts.push(t);
+    }
+  }
+  return texts.length ? texts.join("\n") : undefined;
 }
 
 export class AnthropicLlmClient implements LlmClient {
@@ -138,39 +159,44 @@ export class AnthropicLlmClient implements LlmClient {
 
   async completeJson(req: LlmJsonRequest): Promise<LlmJsonResult> {
     const Anthropic = (await import("@anthropic-ai/sdk")).default;
+    const { jsonSchemaOutputFormat } = await import(
+      "@anthropic-ai/sdk/helpers/json-schema"
+    );
     const client = new Anthropic({ apiKey: this.apiKey });
     const model = req.model?.trim() || this.defaultModel;
     const { system, messages } = splitMessages(req.messages);
+    const schema = asObjectSchema(req.schema);
 
-    const response = await client.messages.create({
+    // Sonnet 5.5+ rejects forced tool_choice for structured JSON; use
+    // output_config / messages.parse instead. (SDK 1.x dropped `temperature`
+    // from MessageCreateParams — sampling knobs live elsewhere now.)
+    const message = await client.messages.parse({
       model,
       max_tokens: 2048,
-      temperature: req.temperature ?? 0.4,
       ...(system ? { system } : {}),
       messages,
-      tools: [
-        {
-          name: TOOL_NAME,
-          description:
-            "Emit the structured JSON result. Always call this tool with the full object.",
-          input_schema: asInputSchema(req.schema) as {
-            type: "object";
-            properties?: Record<string, unknown>;
-            required?: string[];
-          },
-        },
-      ],
-      tool_choice: { type: "tool", name: TOOL_NAME },
+      output_config: {
+        // Runtime schemas are dynamic Records; helper types want const JSON Schema.
+        format: jsonSchemaOutputFormat(schema as never),
+      },
     });
 
-    const block = response.content.find(
-      (b) => b.type === "tool_use" && b.name === TOOL_NAME
-    );
-    if (!block || block.type !== "tool_use") {
-      throw new Error("AnthropicLlmClient: missing forced tool_use in response");
+    if (message.parsed_output != null) {
+      return {
+        text: JSON.stringify(message.parsed_output),
+        provider: "anthropic",
+        model,
+      };
     }
-    const text = JSON.stringify(block.input ?? {});
-    return { text, provider: "anthropic", model };
+
+    const raw = textFromMessageContent(message.content);
+    if (raw) {
+      // Validate it is JSON before returning.
+      JSON.parse(raw);
+      return { text: raw, provider: "anthropic", model };
+    }
+
+    throw new Error("AnthropicLlmClient: missing parsed_output in response");
   }
 }
 

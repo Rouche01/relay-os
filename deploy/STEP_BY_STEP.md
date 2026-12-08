@@ -291,7 +291,7 @@ Full smoke table: [`SMOKE.md`](./SMOKE.md).
 | Notify-only | Keep `COMMUNITY_POST_MODE=manual`; Approve → Telegram copy-paste; you post on Reddit |
 | Force discover once | Telegram `/engage_discover` (or `engage discover`) — does not use empty-scout day budget |
 | Empty-scout fallback | After deploy: verify `/engage_discover`, then set `COMMUNITY_DISCOVER_ON_EMPTY_SCOUT=force` in community env and restart scheduler |
-| Claude drafts | Set `ANTHROPIC_API_KEY` + `COMMUNITY_DRAFT_LLM=anthropic` (optional `COMMUNITY_DRAFT_MODEL=claude-sonnet-4-5`); restart scheduler |
+| Claude drafts | Set `ANTHROPIC_API_KEY` + `COMMUNITY_DRAFT_LLM=anthropic` (optional `COMMUNITY_DRAFT_MODEL=claude-sonnet-5-5`); restart scheduler |
 | Host sleep | Disable lid/suspend if timers / Telegram poll must stay alive |
 
 ---

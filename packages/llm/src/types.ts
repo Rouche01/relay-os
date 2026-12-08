@@ -38,7 +38,8 @@ export interface CreateLlmClientOptions {
 }
 
 export const DEFAULT_GEMINI_MODEL = "gemini-2.5-flash";
-export const DEFAULT_ANTHROPIC_MODEL = "claude-sonnet-4-5";
+/** Anthropic Messages API alias; Sonnet 4.5 retired 2026-11-30. */
+export const DEFAULT_ANTHROPIC_MODEL = "claude-sonnet-5-5";
 
 export function messageText(content: LlmMessage["content"]): string {
   if (typeof content === "string") return content;

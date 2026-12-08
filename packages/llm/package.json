@@ -12,7 +12,7 @@
     "clean": "rm -rf dist dist-test"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^0.68.0",
+    "@anthropic-ai/sdk": "^1.18.0",
     "@google/genai": "2.27.0"
   },
   "devDependencies": {
