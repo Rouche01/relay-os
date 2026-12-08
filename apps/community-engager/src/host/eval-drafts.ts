@@ -119,7 +119,7 @@ async function main(): Promise<void> {
       failCount += 1;
       console.log(
         `${pad(evalCase.id, 24)} ${pad("SKIP", 4)} ` +
-          `${pad("—", 8)} ${pad(outcome.reason, 18)} media_unresolved`
+          `${pad("—", 8)} ${pad(outcome.reason, 18)} draft_skip`
       );
       continue;
     }

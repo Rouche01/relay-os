@@ -32,7 +32,7 @@ function opportunity(id: string): CommunityDraft {
   };
 }
 
-describe("runSummaryFromFanout media skip", () => {
+describe("runSummaryFromFanout draft skips", () => {
   it("maps media_unresolved / skipped_gate children to outcome skipped", () => {
     const ops = [opportunity("reddit-a"), opportunity("reddit-b")];
     const fanout: FanoutSummary = {
@@ -102,5 +102,55 @@ describe("runSummaryFromFanout media skip", () => {
     assert.equal(summary.failed, 0);
     assert.equal(summary.approved, 1);
     assert.match(formatRunSummary(summary), /\[skipped\].*reddit-a/);
+  });
+
+  it("maps llm_failed children to outcome skipped (not failed)", () => {
+    const ops = [opportunity("reddit-c")];
+    const fanout: FanoutSummary = {
+      stage: "jobs",
+      total: 1,
+      processed: 1,
+      skipped: 0,
+      complete: 0,
+      aborted: 0,
+      failed: 1,
+      children: [
+        {
+          index: 0,
+          itemId: "reddit-c",
+          state: "FAILED",
+          outcome: "failed",
+          error:
+            'llm_failed: r/fashion id=reddit-c — 400 tool_choice: type "tool" not supported',
+          stageResults: {
+            draft: {
+              id: "reddit-c",
+              subreddit: "fashion",
+              kind: "help",
+              scoreTotal: 5,
+              intensity: 0,
+              memoryUsed: false,
+              memoryChars: 0,
+              provider: "anthropic",
+              draftChars: 0,
+              opMediaKind: "gallery",
+              imageAttached: true,
+              imageCount: 1,
+              imageFailReason: "llm_failed",
+              preview: "400 tool_choice: type \"tool\" not supported",
+            },
+          },
+        },
+      ],
+    };
+
+    const summary = runSummaryFromFanout(ops, fanout, "COMPLETE");
+    assert.equal(summary.jobs[0]!.outcome, "skipped");
+    assert.equal(summary.failed, 0);
+    assert.equal(summary.skipped, 1);
+    assert.match(
+      formatRunSummary(summary),
+      /\[skipped\].*reddit-c.*llm_failed/
+    );
   });
 });

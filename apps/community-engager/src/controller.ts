@@ -33,8 +33,9 @@ import { draftToFeedbackContext } from "./decide/feedback-map.js";
 import {
   applyWarmupClamp,
   draftReply,
-  formatMediaUnresolvedError,
+  formatDraftSkipError,
   isDraftSkipped,
+  type DraftSkipReason,
 } from "./stages/draft/drafter.js";
 import {
   buildDraftMediaEvidence,
@@ -2998,12 +2999,15 @@ export class CommunityEngagerController implements AppController {
           imageFailReason: draftMedia.imageFailReason ?? "skipped_gate",
         };
         this.recordDraftSkip(ctx, top, draftMedia, {
+          reason: "media_unresolved",
           memoryBlock,
           warmup,
           promo,
           cadence,
         });
-        throw new Error(formatMediaUnresolvedError(top.subreddit, top.id));
+        throw new Error(
+          formatDraftSkipError("media_unresolved", top.subreddit, top.id)
+        );
       }
       drafted = {
         ...top,
@@ -3030,6 +3034,20 @@ export class CommunityEngagerController implements AppController {
         draftMedia = mediaData;
       }
       if (result.data?.skipped === true) {
+        const skipReason: DraftSkipReason =
+          result.data.reason === "llm_failed"
+            ? "llm_failed"
+            : "media_unresolved";
+        const llmError =
+          typeof result.data.llmError === "string"
+            ? result.data.llmError
+            : undefined;
+        const skipProvider =
+          result.data.provider === "anthropic" ||
+          result.data.provider === "gemini" ||
+          result.data.provider === "stub"
+            ? result.data.provider
+            : undefined;
         this.recordDraftSkip(
           ctx,
           top,
@@ -3037,11 +3055,22 @@ export class CommunityEngagerController implements AppController {
             buildDraftMediaEvidence({
               draft: top,
               imageCount: 0,
-              imageFailReason: "skipped_gate",
+              imageFailReason:
+                skipReason === "llm_failed" ? "llm_failed" : "skipped_gate",
             }),
-          { memoryBlock, warmup, promo, cadence }
+          {
+            reason: skipReason,
+            llmError,
+            provider: skipProvider,
+            memoryBlock,
+            warmup,
+            promo,
+            cadence,
+          }
         );
-        throw new Error(formatMediaUnresolvedError(top.subreddit, top.id));
+        throw new Error(
+          formatDraftSkipError(skipReason, top.subreddit, top.id, llmError)
+        );
       }
       if (!result.data?.draft) {
         throw new Error(result.error ?? "llm draft_reply failed");
@@ -3059,12 +3088,22 @@ export class CommunityEngagerController implements AppController {
       const outcome = await draftReply(top, draftOverrides);
       if (isDraftSkipped(outcome)) {
         this.recordDraftSkip(ctx, top, outcome.media, {
+          reason: outcome.reason,
+          llmError: outcome.llmError,
+          provider: outcome.provider,
           memoryBlock,
           warmup,
           promo,
           cadence,
         });
-        throw new Error(formatMediaUnresolvedError(top.subreddit, top.id));
+        throw new Error(
+          formatDraftSkipError(
+            outcome.reason,
+            top.subreddit,
+            top.id,
+            outcome.llmError
+          )
+        );
       }
       drafted = outcome.draft;
       provider = outcome.provider;
@@ -3539,8 +3578,8 @@ export class CommunityEngagerController implements AppController {
   }
 
   /**
-   * Persist draft evidence for a media skip and log — no pending_approval write.
-   * Caller then throws {@link formatMediaUnresolvedError} so the fanout child fails
+   * Persist draft evidence for a draft skip and log — no pending_approval write.
+   * Caller then throws {@link formatDraftSkipError} so the fanout child fails
    * and {@link runSummaryFromFanout} remaps to outcome `skipped`.
    */
   private recordDraftSkip(
@@ -3548,6 +3587,9 @@ export class CommunityEngagerController implements AppController {
     draft: CommunityDraft,
     media: DraftMediaEvidence,
     meta: {
+      reason: DraftSkipReason;
+      llmError?: string;
+      provider?: DraftProvider;
       memoryBlock?: string;
       warmup: WarmupStatus;
       promo: PromoRatioStatus;
@@ -3556,6 +3598,10 @@ export class CommunityEngagerController implements AppController {
   ): void {
     const draftedKind = engageKindOf(draft);
     const laneScore = draftScoreSummary(draft);
+    const imageFailReason =
+      meta.reason === "llm_failed"
+        ? "llm_failed"
+        : (media.imageFailReason ?? "skipped_gate");
     const draftEvidence: DraftEvidence = {
       id: draft.id,
       subreddit: draft.subreddit,
@@ -3564,7 +3610,10 @@ export class CommunityEngagerController implements AppController {
       intensity: draft.intensity,
       memoryUsed: Boolean(meta.memoryBlock),
       memoryChars: meta.memoryBlock?.length ?? 0,
-      provider: "stub",
+      provider:
+        meta.reason === "llm_failed"
+          ? (meta.provider ?? "stub")
+          : "stub",
       draftChars: 0,
       warmupActive: meta.warmup.active,
       ...(meta.warmup.active && meta.warmup.reasons.length
@@ -3576,18 +3625,23 @@ export class CommunityEngagerController implements AppController {
       cadenceHelpRemaining: meta.cadence.helpRemaining,
       cadencePromoRemaining: meta.cadence.promoRemaining,
       opMediaKind: media.opMediaKind,
-      imageAttached: false,
-      imageCount: 0,
-      imageFailReason: media.imageFailReason ?? "skipped_gate",
+      imageAttached: Boolean(media.imageAttached),
+      imageCount: media.imageCount ?? 0,
+      imageFailReason,
+      ...(meta.llmError?.trim()
+        ? { preview: meta.llmError.trim().slice(0, 140) }
+        : {}),
     };
     ctx.stageResults = {
       ...(ctx.stageResults ?? {}),
       draft: draftEvidence,
     };
     console.log(
-      `[draft] skip media_unresolved r/${draft.subreddit} id=${draft.id}` +
+      `[draft] skip ${meta.reason} r/${draft.subreddit} id=${draft.id}` +
         ` kind=${draftedKind} media=${media.opMediaKind}` +
-        (media.imageFailReason ? ` imageFail=${media.imageFailReason}` : "")
+        ` attached=${media.imageAttached ? media.imageCount : 0}` +
+        (imageFailReason ? ` imageFail=${imageFailReason}` : "") +
+        (meta.llmError ? ` err=${meta.llmError}` : "")
     );
   }
 

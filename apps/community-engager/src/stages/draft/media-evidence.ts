@@ -11,7 +11,9 @@ export type ImageFailReason =
   | "gallery_unresolved"
   | "fetch_failed"
   | "too_large"
-  | "skipped_gate";
+  | "skipped_gate"
+  /** Media-led draft aborted because the LLM call failed (pixels may still be attached). */
+  | "llm_failed";
 
 export interface DraftMediaEvidence {
   opMediaKind: OpMediaKind;
@@ -64,17 +66,18 @@ export function buildDraftMediaEvidence(input: {
   const imageCount = Math.max(0, input.imageCount | 0);
   const imageAttached = imageCount > 0;
 
-  if (imageAttached) {
-    return { opMediaKind, imageAttached: true, imageCount };
-  }
-
+  // Explicit reason wins (e.g. llm_failed after pixels attached, or skipped_gate).
   if (input.imageFailReason) {
     return {
       opMediaKind,
-      imageAttached: false,
-      imageCount: 0,
+      imageAttached,
+      imageCount,
       imageFailReason: input.imageFailReason,
     };
+  }
+
+  if (imageAttached) {
+    return { opMediaKind, imageAttached: true, imageCount };
   }
 
   if (input.loadSkipped) {

@@ -1,6 +1,7 @@
 import type { AgentState } from "@relay/protocol";
 import type { FanoutSummary } from "@relay/runtime";
 import type { ExecuteResult } from "../stages/execute/executor.js";
+import { isDraftSkipError } from "../stages/draft/drafter.js";
 import type { ScoutReport } from "../stages/scout/scout-report.js";
 import type { CommunityDraft } from "../types.js";
 import {
@@ -125,12 +126,12 @@ export function runSummaryFromFanout(
     const draft = child.itemId ? byId.get(child.itemId) : undefined;
     const hitl = child.hitlOutcome;
     const draftEvidence = child.stageResults?.draft as DraftEvidence | undefined;
-    const mediaSkip =
+    const draftSkip =
       draftEvidence?.imageFailReason === "skipped_gate" ||
-      (typeof child.error === "string" &&
-        child.error.startsWith("media_unresolved:"));
+      draftEvidence?.imageFailReason === "llm_failed" ||
+      (typeof child.error === "string" && isDraftSkipError(child.error));
     let outcome: JobOutcome;
-    if (mediaSkip) outcome = "skipped";
+    if (draftSkip) outcome = "skipped";
     else if (child.outcome === "failed") outcome = "failed";
     else if (child.outcome === "aborted") outcome = "aborted";
     else if (hitl === "edited") outcome = "edited";

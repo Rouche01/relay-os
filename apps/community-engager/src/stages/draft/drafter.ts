@@ -42,10 +42,12 @@ import type { LlmClient } from "@relay/llm";
 export { stripEmDashes } from "./strip-em-dashes.js";
 export type { DraftMediaEvidence } from "./media-evidence.js";
 
-/** Prefix for thrown job errors / run-summary mapping. */
+/** Prefix for thrown job errors / run-summary mapping (true media attach gaps). */
 export const MEDIA_UNRESOLVED_PREFIX = "media_unresolved";
+/** Prefix when media-led draft fails because the LLM call failed (not missing pixels). */
+export const LLM_FAILED_PREFIX = "llm_failed";
 
-export type DraftSkipReason = "media_unresolved";
+export type DraftSkipReason = "media_unresolved" | "llm_failed";
 
 export type DraftReplyOutcome =
   | {
@@ -60,6 +62,10 @@ export type DraftReplyOutcome =
       media: DraftMediaEvidence;
       id: string;
       subreddit: string;
+      /** Provider that failed when {@link reason} is `llm_failed`. */
+      provider?: DraftProvider;
+      /** Truncated LLM / provider error for logs + run evidence. */
+      llmError?: string;
     };
 
 export function isDraftSkipped(
@@ -73,11 +79,50 @@ export function isMediaUnresolvedError(err: unknown): boolean {
   return msg.startsWith(`${MEDIA_UNRESOLVED_PREFIX}:`);
 }
 
+export function isLlmFailedError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err);
+  return msg.startsWith(`${LLM_FAILED_PREFIX}:`);
+}
+
+/** True when fanout child error is a deliberate draft skip (media or LLM). */
+export function isDraftSkipError(err: unknown): boolean {
+  return isMediaUnresolvedError(err) || isLlmFailedError(err);
+}
+
 export function formatMediaUnresolvedError(
   subreddit: string,
   id: string
 ): string {
   return `${MEDIA_UNRESOLVED_PREFIX}: r/${subreddit} id=${id}`;
+}
+
+const LLM_ERROR_MAX = 180;
+
+export function truncateLlmError(message: string, max = LLM_ERROR_MAX): string {
+  const flat = message.replace(/\s+/g, " ").trim();
+  if (flat.length <= max) return flat;
+  return `${flat.slice(0, max - 1)}…`;
+}
+
+export function formatLlmFailedError(
+  subreddit: string,
+  id: string,
+  detail?: string
+): string {
+  const base = `${LLM_FAILED_PREFIX}: r/${subreddit} id=${id}`;
+  const d = detail?.trim() ? truncateLlmError(detail) : "";
+  return d ? `${base} — ${d}` : base;
+}
+
+export function formatDraftSkipError(
+  reason: DraftSkipReason,
+  subreddit: string,
+  id: string,
+  detail?: string
+): string {
+  return reason === "llm_failed"
+    ? formatLlmFailedError(subreddit, id, detail)
+    : formatMediaUnresolvedError(subreddit, id);
 }
 
 export interface DraftReplyOptions {
@@ -98,6 +143,8 @@ export interface DraftReplyOptions {
   lpBaseUrl?: string;
   /** Sub playbook — clamps intensity (plug style + megathread help_only). */
   playbook?: SubredditPlaybook;
+  /** Injected LLM client (tests / eval). */
+  client?: LlmClient;
   /** When true, force intensity 0 (e.g. max plugs/week reached). */
   plugsWeekBlocked?: boolean;
   /** Injected OP image loader (tests / skip-gate reuse). */
@@ -196,10 +243,13 @@ export async function draftReply(
     };
   }
 
-  if (draftLlmConfigured()) {
-    const providerId = resolveDraftLlmProvider();
+  const injectedClient = overrides?.client;
+  if (injectedClient || draftLlmConfigured()) {
+    const providerId = injectedClient
+      ? injectedClient.provider
+      : resolveDraftLlmProvider();
     try {
-      const client = createDraftLlmClient();
+      const client = injectedClient ?? createDraftLlmClient();
       const llm = await generateDraftViaLlm({
         draft,
         memoryBlock,
@@ -260,18 +310,25 @@ export async function draftReply(
       const message = err instanceof Error ? err.message : String(err);
       if (mediaLed) {
         // Never fall back to “can’t see photos” stub on media-led threads.
+        // Pixels may already be attached — this is an LLM failure, not media.
         console.error(
           `[draft] ${providerId} failed on media-led; skip (${message})`
         );
+        const provider: DraftProvider =
+          providerId === "anthropic" ? "anthropic" : "gemini";
         return {
           skipped: true,
-          reason: "media_unresolved",
+          reason: "llm_failed",
           media: {
-            ...media,
-            imageFailReason: media.imageFailReason ?? "skipped_gate",
+            opMediaKind: media.opMediaKind,
+            imageAttached: images.length > 0,
+            imageCount: images.length,
+            imageFailReason: "llm_failed",
           },
           id: draft.id,
           subreddit: draft.subreddit,
+          provider,
+          llmError: truncateLlmError(message),
         };
       }
       console.error(

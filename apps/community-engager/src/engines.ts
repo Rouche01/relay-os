@@ -92,6 +92,8 @@ export function createLlmDraftEngine(): ExecutionEngine {
             media: outcome.media,
             id: outcome.id,
             subreddit: outcome.subreddit,
+            ...(outcome.provider ? { provider: outcome.provider } : {}),
+            ...(outcome.llmError ? { llmError: outcome.llmError } : {}),
           },
         };
       }

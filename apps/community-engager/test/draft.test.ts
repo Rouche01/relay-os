@@ -4,6 +4,8 @@ import {
   buildPresenceStubDraft,
   buildStubDraft,
   draftReply,
+  formatDraftSkipError,
+  isDraftSkipError,
   isDraftSkipped,
   stripEmDashes,
 } from "../src/stages/draft/drafter.js";
@@ -627,6 +629,45 @@ describe("draftReply stub fallback", () => {
     assert.equal(outcome.reason, "media_unresolved");
     assert.equal(outcome.media.imageAttached, false);
     assert.ok(outcome.media.imageFailReason);
+  });
+
+  it("skips media-led as llm_failed when pixels attach but LLM throws", async () => {
+    const boom: LlmClient = {
+      provider: "anthropic",
+      async completeJson() {
+        throw new Error(
+          '400 {"type":"error","error":{"type":"invalid_request_error","message":"tool_choice: type \\"tool\\" and \\"any\\" are not supported for this model."}}'
+        );
+      },
+    };
+    const outcome = await draftReply(
+      draft({
+        opMediaHint: "OP included photo(s).",
+        imageUrl: "https://i.redd.it/tiny.png",
+        threadTitle: "Fit check",
+      }),
+      {
+        client: boom,
+        loadImages: async () => [TINY_PNG],
+      }
+    );
+    assert.ok(isDraftSkipped(outcome));
+    if (!outcome.skipped) return;
+    assert.equal(outcome.reason, "llm_failed");
+    assert.equal(outcome.media.imageAttached, true);
+    assert.equal(outcome.media.imageCount, 1);
+    assert.equal(outcome.media.imageFailReason, "llm_failed");
+    assert.equal(outcome.provider, "anthropic");
+    assert.match(outcome.llmError ?? "", /tool_choice/);
+    const err = formatDraftSkipError(
+      outcome.reason,
+      outcome.subreddit,
+      outcome.id,
+      outcome.llmError
+    );
+    assert.ok(isDraftSkipError(err));
+    assert.match(err, /^llm_failed:/);
+    assert.doesNotMatch(err, /^media_unresolved:/);
   });
 
   it("does not skip when media-led and pixels attach (stub path)", async () => {

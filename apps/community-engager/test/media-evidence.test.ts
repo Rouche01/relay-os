@@ -133,6 +133,17 @@ describe("buildDraftMediaEvidence", () => {
     });
     assert.equal(evidence.imageFailReason, "skipped_gate");
   });
+
+  it("honors explicit llm_failed even when pixels attached", () => {
+    const evidence = buildDraftMediaEvidence({
+      draft: draft({ opMediaHint: "OP included photo(s)." }),
+      imageCount: 1,
+      imageFailReason: "llm_failed",
+    });
+    assert.equal(evidence.imageFailReason, "llm_failed");
+    assert.equal(evidence.imageAttached, true);
+    assert.equal(evidence.imageCount, 1);
+  });
 });
 
 describe("inferOpMediaKindForDraft", () => {
