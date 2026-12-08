@@ -8,6 +8,8 @@ export {
 } from "./client.js";
 export {
   galleryUrlsFromRedditApisPost,
+  imageUrlsFromRedditApisPost,
+  isRedditApisVideoPost,
   mapRedditApisPost,
   mapRedditApisPosts,
   normalizeRedditPermalink,

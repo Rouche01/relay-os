@@ -49,6 +49,22 @@ export interface RedditApisPost {
   is_gallery?: boolean | null;
   /** Gallery slides in display order (`null` when not a gallery). */
   gallery_images?: RedditApisGalleryImage[] | null;
+  /** True for Reddit-hosted video when the API says so. */
+  is_video?: boolean | null;
+  /**
+   * Hosted-video streams when `is_video` (no dedicated poster field — stills
+   * usually come from www comments `preview` when needed).
+   */
+  video?: {
+    hls_url?: string | null;
+    fallback_url?: string | null;
+    dash_url?: string | null;
+    scrubber_media_url?: string | null;
+    duration?: number | null;
+    width?: number | null;
+    height?: number | null;
+    is_gif?: boolean | null;
+  } | null;
 }
 
 export interface RedditApisPostsResponse {

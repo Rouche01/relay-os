@@ -89,6 +89,19 @@ describe("buildDraftMediaEvidence", () => {
     assert.equal(evidence.imageFailReason, "gallery_unresolved");
   });
 
+  it("classifies video_no_still for video OPs without pixels", () => {
+    const evidence = buildDraftMediaEvidence({
+      draft: draft({
+        postUrl: "https://v.redd.it/abcvid",
+        threadTitle: "Thoughts on the jacket?",
+        opText: "Quick clip of the fit.",
+      }),
+      imageCount: 0,
+    });
+    assert.equal(evidence.opMediaKind, "video");
+    assert.equal(evidence.imageFailReason, "video_no_still");
+  });
+
   it("classifies fetch_failed when a direct URL was known but nothing attached", () => {
     const evidence = buildDraftMediaEvidence({
       draft: draft({

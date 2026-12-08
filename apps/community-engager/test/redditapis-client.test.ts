@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { afterEach, describe, it } from "node:test";
 import {
+  imageUrlsFromRedditApisPost,
+  isRedditApisVideoPost,
   mapRedditApisPost,
   mapRedditApisPosts,
   normalizeRedditPermalink,
@@ -121,6 +123,43 @@ describe("redditapis map-post", () => {
     assert.ok(video);
     assert.equal(video!.url, "https://v.redd.it/abcvid");
     assert.equal(video!.imageUrl, undefined);
+  });
+
+  it("imageUrlsFromRedditApisPost prefers gallery then direct CDN", () => {
+    assert.deepEqual(
+      imageUrlsFromRedditApisPost({
+        id: "g",
+        link_url: "https://www.reddit.com/gallery/g",
+        gallery_images: [
+          { url: "https://i.redd.it/a.jpg" },
+          { url: "https://i.redd.it/b.jpg" },
+        ],
+      }),
+      ["https://i.redd.it/a.jpg", "https://i.redd.it/b.jpg"]
+    );
+    assert.deepEqual(
+      imageUrlsFromRedditApisPost({
+        id: "i",
+        link_url: "https://i.redd.it/solo.jpg",
+      }),
+      ["https://i.redd.it/solo.jpg"]
+    );
+    assert.deepEqual(
+      imageUrlsFromRedditApisPost({
+        id: "v",
+        is_video: true,
+        link_url: "https://v.redd.it/abc",
+      }),
+      []
+    );
+    assert.equal(
+      isRedditApisVideoPost({
+        id: "v",
+        is_video: true,
+        link_url: "https://v.redd.it/abc",
+      }),
+      true
+    );
   });
 
   it("sets imageUrl from first gallery_images slide when link_url is gallery hub", () => {

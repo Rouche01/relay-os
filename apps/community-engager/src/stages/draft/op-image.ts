@@ -6,7 +6,10 @@ import {
   redditPostIdFromUrl,
 } from "../../reddit/listing-image.js";
 import { RedditApisClient } from "../../reddit/redditapis/client.js";
-import { galleryUrlsFromRedditApisPost } from "../../reddit/redditapis/map-post.js";
+import {
+  imageUrlsFromRedditApisPost,
+  isRedditApisVideoPost,
+} from "../../reddit/redditapis/map-post.js";
 import type { RedditApisPost } from "../../reddit/redditapis/types.js";
 
 const IMAGE_HOST_RE =
@@ -26,8 +29,9 @@ export interface ResolveGalleryImagesOpts {
   userAgent?: string;
   maxImages?: number;
   /**
-   * When configured, prefer Bearer post-by-id (`gallery_images`) and do **not**
-   * fall back to www.reddit.com comments JSON (403-prone on dogfood).
+   * When configured, prefer Bearer post-by-id (gallery / CDN `link_url`).
+   * www.reddit.com comments JSON is only for unkeyed dogfood, or video stills
+   * when redditapis returns a hosted video with no poster.
    */
   redditApis?: RedditApisConfig;
   /** Force www comments JSON even when redditApis is configured (tests / debug). */
@@ -89,12 +93,13 @@ export function resolveOpImageUrls(draft: {
 }
 
 /**
- * Resolve gallery / preview image URLs for a draft.
+ * Resolve OP image URL(s) via post-by-id (gallery slides, direct CDN
+ * `link_url`, or www comments preview JSON).
  *
- * When `REDDITAPIS_API_KEY` is set (or `opts.redditApis.configured`), uses
- * Bearer post-by-id `gallery_images` and **never** calls www.reddit.com
- * (empty list = unresolved). www comments JSON is only the last resort when
- * redditapis is unset (browser / public-json dogfood).
+ * When `REDDITAPIS_API_KEY` is set, uses Bearer post-by-id first. www.reddit.com
+ * comments JSON is normally only used when redditapis is unset — except for
+ * **hosted video**, where redditapis has no poster field and we try www preview
+ * stills as a last resort (may 403 on dogfood).
  */
 export async function resolveGalleryImagesViaCommentsJson(
   draft: {
@@ -115,12 +120,27 @@ export async function resolveGalleryImagesViaCommentsJson(
     !opts?.forceWwwJson && Boolean(redditApis?.configured && redditApis);
 
   if (useApis) {
-    return resolveGalleryViaRedditApis(postId, {
+    const fromApis = await resolveMediaViaRedditApis(postId, {
       maxImages,
       timeoutMs: opts?.timeoutMs,
       redditApis: redditApis!,
       fetchRedditApisPost: opts?.fetchRedditApisPost,
     });
+    if (fromApis.urls.length > 0) return fromApis.urls;
+
+    // Hosted video: typed API has streams but no poster — try www preview once.
+    if (fromApis.videoLed) {
+      console.warn(
+        `[draft:image] video post=${postId} has no still via redditapis; trying www preview`
+      );
+      return resolveGalleryViaWwwCommentsJson(postId, {
+        maxImages,
+        timeoutMs: opts?.timeoutMs,
+        fetchImpl: opts?.fetchImpl,
+        userAgent: opts?.userAgent,
+      });
+    }
+    return [];
   }
 
   return resolveGalleryViaWwwCommentsJson(postId, {
@@ -131,7 +151,7 @@ export async function resolveGalleryImagesViaCommentsJson(
   });
 }
 
-async function resolveGalleryViaRedditApis(
+async function resolveMediaViaRedditApis(
   postId: string,
   opts: {
     maxImages: number;
@@ -141,7 +161,7 @@ async function resolveGalleryViaRedditApis(
       postId: string
     ) => Promise<RedditApisPost | null>;
   }
-): Promise<string[]> {
+): Promise<{ urls: string[]; videoLed: boolean }> {
   let post: RedditApisPost | null = null;
   try {
     if (opts.fetchRedditApisPost) {
@@ -155,25 +175,26 @@ async function resolveGalleryViaRedditApis(
         post = result.post;
       } else {
         console.warn(
-          `[draft:image] gallery redditapis post ${postId}: ${result.error ?? `HTTP ${result.status}`}`
+          `[draft:image] redditapis post ${postId}: ${result.error ?? `HTTP ${result.status}`}`
         );
       }
     }
   } catch (err) {
     console.warn(
-      `[draft:image] gallery redditapis failed: ${err instanceof Error ? err.message : err}`
+      `[draft:image] redditapis media resolve failed: ${err instanceof Error ? err.message : err}`
     );
-    return [];
+    return { urls: [], videoLed: false };
   }
 
-  if (!post) return [];
-  const urls = galleryUrlsFromRedditApisPost(post, opts.maxImages);
-  if (urls.length === 0) {
+  if (!post) return { urls: [], videoLed: false };
+  const urls = imageUrlsFromRedditApisPost(post, opts.maxImages);
+  const videoLed = urls.length === 0 && isRedditApisVideoPost(post);
+  if (urls.length === 0 && !videoLed) {
     console.warn(
-      `[draft:image] gallery unresolved via redditapis post=${postId} (no gallery_images)`
+      `[draft:image] unresolved via redditapis post=${postId} (no CDN / gallery_images)`
     );
   }
-  return urls;
+  return { urls, videoLed };
 }
 
 /** www.reddit.com/comments/{id}.json — only when redditapis is unset. */
@@ -246,7 +267,11 @@ export async function resolveGalleryImageViaCommentsJson(
   return urls[0];
 }
 
-/** Sync prefer + async gallery fallback (up to maxImages). */
+/**
+ * Sync prefer + async post-by-id fallback (gallery, bare image, video still).
+ * Any draft with a comments/gallery id can re-fetch media when scout left
+ * `imageUrl` empty.
+ */
 export async function resolveOpImageUrlsAsync(
   draft: {
     imageUrl?: string | null;
@@ -259,8 +284,11 @@ export async function resolveOpImageUrlsAsync(
   const direct = resolveOpImageUrls(draft);
   if (direct.length > 0) return direct.slice(0, maxImages);
 
-  const postUrl = (draft.postUrl ?? "").trim();
-  if (!GALLERY_RE.test(postUrl)) return [];
+  const postId =
+    redditPostIdFromUrl(draft.threadUrl ?? "") ||
+    redditPostIdFromUrl(draft.postUrl ?? "");
+  if (!postId) return [];
+
   return resolveGalleryImagesViaCommentsJson(draft, opts);
 }
 

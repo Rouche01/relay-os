@@ -287,7 +287,7 @@ Pause state is process-local on the daemon; evidence under `{REDDIT_DATA_DIR}/sc
 | Promo-ratio ledger (~9:1) | Rolling window caps intensity ≥1; `promo.onExceed` = `block` or `warn` |
 | Post-watch (24–72h) | Live execute enrolls; separate `watch:posts` entrypoint polls + follow-up jobs |
 | Soft-CTA drafts | Help first; intensity 0 = no product; 1 = name mention only; 2 = disclose + one LP link (`product.lpBaseUrl` / `GOSTYLENS_LP_BASE_URL`) |
-| Media vision gate | Photo/gallery/video OPs need attached pixels (`imageUrl` from redditapis CDN, or `gallery_images` via post-by-id). Unresolved media → skip `media_unresolved`; media-led **LLM** failures → skip `llm_failed` (not mislabeled as media). www comments JSON only when `REDDITAPIS_API_KEY` is unset |
+| Media vision gate | Photo/gallery/video OPs need attached pixels. Scout CDN `imageUrl` preferred; draft re-fetches post-by-id for missing slides/`link_url`. Hosted video tries www preview stills when redditapis has no poster. Unresolved → `media_unresolved` (`no_url` / `video_no_still` / …); media-led **LLM** failures → `llm_failed` |
 | Sub playbooks | Per-allowlist `playbook`: rules summary, `plugStyle`, `megathreadPolicy`, `maxPlugsPerWeek` — clamps draft intensity and megathread scout |
 | Daily cadence | Caps help/presence/promo per day + create per week; `pnpm scheduler` arms help `cadence` + optional presence/create + `post_watch` |
 | Lane kinds | Outcomes / post-watch tagged `kind=help\|presence\|create`; `got_upvote` when score rises on poll |

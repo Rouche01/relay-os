@@ -22,6 +22,32 @@ export function galleryUrlsFromRedditApisPost(
   return out;
 }
 
+/**
+ * Any fetchable OP image URLs from a redditapis post (gallery slides, then
+ * direct `link_url` / crosspost origin). Does not invent video posters —
+ * hosted video has no still in the typed API shape.
+ */
+export function imageUrlsFromRedditApisPost(
+  post: RedditApisPost,
+  maxImages = 5
+): string[] {
+  const cap = Math.max(1, Math.floor(maxImages) || 5);
+  const gallery = galleryUrlsFromRedditApisPost(post, cap);
+  if (gallery.length > 0) return gallery;
+
+  const mediaUrl = resolveRedditApisMediaUrl(post);
+  if (mediaUrl && isDirectImageUrl(mediaUrl)) return [mediaUrl];
+
+  return [];
+}
+
+/** True when the post is Reddit-hosted video (API flag or v.redd.it link). */
+export function isRedditApisVideoPost(post: RedditApisPost): boolean {
+  if (post.is_video === true) return true;
+  const mediaUrl = resolveRedditApisMediaUrl(post);
+  return /v\.redd\.it|\.gifv(\?|$)/i.test(mediaUrl);
+}
+
 /** Normalize permalink to a full reddit.com URL. */
 export function normalizeRedditPermalink(
   permalink: string,
@@ -69,13 +95,7 @@ export function mapRedditApisPost(post: RedditApisPost): RedditListingPost | nul
   );
   const mediaUrl = resolveRedditApisMediaUrl(post);
   const linkOrPermalink = mediaUrl || permalink;
-  const galleryFirst = galleryUrlsFromRedditApisPost(post, 1)[0];
-  const imageUrl =
-    mediaUrl && isDirectImageUrl(mediaUrl)
-      ? mediaUrl
-      : galleryFirst
-        ? galleryFirst
-        : undefined;
+  const imageUrl = imageUrlsFromRedditApisPost(post, 1)[0];
   const numComments = Number(post.comments);
   const score = Number(post.score);
   const createdUtc = Number(post.created_utc);

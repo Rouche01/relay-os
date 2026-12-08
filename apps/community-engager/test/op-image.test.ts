@@ -287,6 +287,86 @@ describe("resolveOpImageUrlsAsync gallery", () => {
     assert.deepEqual(urls, []);
     assert.equal(wwwHits, 0);
   });
+
+  it("resolves bare image link_url via post-by-id when scout left imageUrl empty", async () => {
+    const urls = await resolveOpImageUrlsAsync(
+      {
+        // Permalink + gallery-less thread; media only on post-by-id.
+        threadUrl: "https://www.reddit.com/r/mensfashion/comments/img99/fit/",
+        postUrl: "https://www.reddit.com/r/mensfashion/comments/img99/fit/",
+      },
+      {
+        redditApis: {
+          apiKey: "test-key",
+          baseUrl: "https://api.redditapis.com",
+          configured: true,
+        },
+        fetchRedditApisPost: async (id) => {
+          assert.equal(id, "img99");
+          return {
+            id,
+            is_self: false,
+            link_url: "https://i.redd.it/recovered.jpg",
+          };
+        },
+      }
+    );
+    assert.deepEqual(urls, ["https://i.redd.it/recovered.jpg"]);
+  });
+
+  it("tries www preview still for hosted video when redditapis has no poster", async () => {
+    let wwwHits = 0;
+    const urls = await resolveOpImageUrlsAsync(
+      {
+        postUrl: "https://v.redd.it/abcvid",
+        threadUrl: "https://www.reddit.com/r/fashion/comments/vid99/jacket/",
+      },
+      {
+        redditApis: {
+          apiKey: "test-key",
+          baseUrl: "https://api.redditapis.com",
+          configured: true,
+        },
+        fetchRedditApisPost: async () => ({
+          id: "vid99",
+          is_video: true,
+          link_url: "https://v.redd.it/abcvid",
+          video: { fallback_url: "https://v.redd.it/abcvid/DASH_720.mp4" },
+        }),
+        fetchImpl: async () => {
+          wwwHits += 1;
+          return new Response(
+            JSON.stringify([
+              {
+                data: {
+                  children: [
+                    {
+                      data: {
+                        preview: {
+                          images: [
+                            {
+                              source: {
+                                url: "https://preview.redd.it/vid-still.jpg?width=640",
+                              },
+                            },
+                          ],
+                        },
+                      },
+                    },
+                  ],
+                },
+              },
+            ]),
+            { status: 200, headers: { "content-type": "application/json" } }
+          );
+        },
+      }
+    );
+    assert.equal(wwwHits, 1);
+    assert.deepEqual(urls, [
+      "https://preview.redd.it/vid-still.jpg?width=640",
+    ]);
+  });
 });
 
 describe("fetchOpImageAsDataUrl", () => {

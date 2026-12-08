@@ -12,6 +12,8 @@ export type ImageFailReason =
   | "fetch_failed"
   | "too_large"
   | "skipped_gate"
+  /** Hosted video with no resolvable still/poster. */
+  | "video_no_still"
   /** Media-led draft aborted because the LLM call failed (pixels may still be attached). */
   | "llm_failed";
 
@@ -95,6 +97,8 @@ export function buildDraftMediaEvidence(input: {
   let imageFailReason: ImageFailReason;
   if (input.loadThrew) {
     imageFailReason = "fetch_failed";
+  } else if (opMediaKind === "video") {
+    imageFailReason = "video_no_still";
   } else if (GALLERY_RE.test(postUrl) || opMediaKind === "gallery") {
     imageFailReason = "gallery_unresolved";
   } else if (direct.length === 0) {
