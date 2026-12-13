@@ -64,6 +64,8 @@ Tune copy live in **Admin → Personas** (`packs.json` overrides). Draft resolve
 
 Help length / question habits live mainly in **`help.default` → `rhythm`** (built-in default: 2–3 short sentences, statement-first, rare clarifying question). After pulling new code, if the host already has an override, **reset or patch** that pack in Admin — otherwise the new built-in rhythm never reaches the model. Quality-gate hard fails (length / closing question) stay in code and are not Admin-editable.
 
+Persona **revision history** auto-snapshots on patch/reset/restore under `{REDDIT_DATA_DIR}/personas/history/{packId}/` (cap 30). Admin actions: **list_revisions**, **restore** (`revisionId`). Restore puts the pack body back into `packs.json`; it does not change which pack is active for the lane.
+
 ### HITL persona spot-check (help drafts)
 
 Before Approve, a fast pass on voice (not just promo):
@@ -359,7 +361,7 @@ Loopback admin (`@relay/admin-shell`) with app-owned adapters:
 | Authority | `{REDDIT_DATA_DIR}` | north-star score card — promoRatio, visibilityRate, replyRate, attributed activations |
 | Post-watch | `{REDDIT_DATA_DIR}` | queue watches (score, replies, phase); open a watch for check timeline; status=`sweeps` for sweep files |
 | Schedules | `{REDDIT_DATA_DIR}` | entrypoints + `schedules[]`; last/next from `schedules/*.evidence.json` when `pnpm scheduler` has run |
-| Personas | `COMMUNITY_PERSONAS_PATH` (default `{REDDIT_DATA_DIR}/personas/packs.json`) | edit lane stance/judgment/rhythm/bans/facts; **set_active**; **reset** to built-in (no redeploy) |
+| Personas | `COMMUNITY_PERSONAS_PATH` (default `{REDDIT_DATA_DIR}/personas/packs.json`) | edit lane stance/judgment/rhythm/bans/facts; **set_active**; **reset** to built-in; **list_revisions** / **restore** (history under `personas/history/`, last 30 per pack) |
 
 ```bash
 pnpm --filter @relay/admin-shell build

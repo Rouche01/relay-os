@@ -21,6 +21,15 @@ import {
   PERSONA_PACKS_VERSION,
   type PersonaPacksFile,
 } from "./persona-packs-format.js";
+import {
+  listPersonaRevisions,
+  personasEqual,
+  PERSONA_HISTORY_MAX,
+  readPersonaRevision,
+  writePersonaRevision,
+  type PersonaHistoryAction,
+  type PersonaRevisionMeta,
+} from "./persona-history.js";
 
 export {
   emptyPersonaPacksFile,
@@ -32,6 +41,17 @@ export {
   readPersonaPacksSync,
   type PersonaPacksFile,
 } from "./persona-packs-format.js";
+
+export {
+  listPersonaRevisions,
+  PERSONA_HISTORY_MAX,
+  personasEqual,
+  readPersonaRevision,
+  writePersonaRevision,
+  type PersonaHistoryAction,
+  type PersonaRevisionMeta,
+  type PersonaRevisionRecord,
+} from "./persona-history.js";
 
 export { defaultPersonaPacksPath, resolvePersonaFromPacks } from "./persona.js";
 
@@ -172,6 +192,15 @@ export class PersonaPacksStore {
       { fallbackLane: existing.lane, fallbackId: existing.id }
     );
 
+    if (personasEqual(existing, next)) {
+      const row = await this.get(next.id);
+      if (!row) throw new Error(`Persona pack missing after no-op patch: ${next.id}`);
+      return row;
+    }
+
+    const note = typeof body.note === "string" ? body.note : undefined;
+    await this.snapshotBeforeChange(existing, "patch", note);
+
     const packs = file.packs.filter((p) => p.id !== next.id);
     packs.push(next);
     await this.write({ ...file, packs });
@@ -199,6 +228,10 @@ export class PersonaPacksStore {
   async reset(id: string): Promise<EffectivePersonaRow> {
     const file = await this.read();
     const builtIn = getPersonaById(id);
+    const overridden = findPack(file, id);
+    if (overridden) {
+      await this.snapshotBeforeChange(overridden, "reset");
+    }
     const packs = file.packs.filter((p) => p.id !== id);
     const activeByLane = { ...file.activeByLane };
     for (const lane of Object.keys(activeByLane) as EngageKind[]) {
@@ -215,5 +248,73 @@ export class PersonaPacksStore {
     const row = await this.get(builtIn.id);
     if (!row) throw new Error(`Persona pack missing after reset: ${builtIn.id}`);
     return row;
+  }
+
+  async listRevisions(
+    id: string,
+    limit = PERSONA_HISTORY_MAX
+  ): Promise<PersonaRevisionMeta[]> {
+    return listPersonaRevisions(this.filePath, id, limit);
+  }
+
+  /**
+   * Restore a prior revision into packs.json (snapshots current override first).
+   * Restores pack body only — does not change activeByLane.
+   */
+  async restore(
+    id: string,
+    revisionId: string,
+    note?: string
+  ): Promise<EffectivePersonaRow> {
+    const file = await this.read();
+    const existing = findPack(file, id) ?? getPersonaById(id);
+    if (!existing) throw new Error(`Persona pack not found: ${id}`);
+
+    const revision = await readPersonaRevision(
+      this.filePath,
+      existing.id,
+      revisionId
+    );
+    if (revision.persona.id !== existing.id) {
+      throw new Error(
+        `Revision pack id mismatch: ${revision.persona.id} vs ${existing.id}`
+      );
+    }
+    if (revision.persona.lane !== existing.lane) {
+      throw new Error(
+        `Revision lane mismatch: ${revision.persona.lane} vs ${existing.lane}`
+      );
+    }
+
+    const next = normalizeLanePersona(revision.persona, {
+      fallbackLane: existing.lane,
+      fallbackId: existing.id,
+    });
+    if (personasEqual(existing, next) && findPack(file, existing.id)) {
+      const row = await this.get(existing.id);
+      if (!row) throw new Error(`Persona pack missing after no-op restore`);
+      return row;
+    }
+
+    await this.snapshotBeforeChange(existing, "restore", note);
+    const packs = file.packs.filter((p) => p.id !== next.id);
+    packs.push(next);
+    await this.write({ ...file, packs });
+    const row = await this.get(next.id);
+    if (!row) throw new Error(`Persona pack missing after restore: ${next.id}`);
+    return row;
+  }
+
+  private async snapshotBeforeChange(
+    persona: LanePersona,
+    action: PersonaHistoryAction,
+    note?: string
+  ): Promise<void> {
+    await writePersonaRevision({
+      packsFilePath: this.filePath,
+      action,
+      persona,
+      ...(note?.trim() ? { note: note.trim() } : {}),
+    });
   }
 }

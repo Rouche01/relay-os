@@ -8,22 +8,37 @@ import type {
 import {
   PersonaPacksStore,
   type EffectivePersonaRow,
+  type PersonaRevisionMeta,
 } from "../policy/persona-packs-store.js";
 import { assertFileSource } from "./sources.js";
 
-function toGet(row: EffectivePersonaRow): GetResult {
+async function toGet(
+  store: PersonaPacksStore,
+  row: EffectivePersonaRow
+): Promise<GetResult> {
   const p = row.persona;
+  let recentRevisions: PersonaRevisionMeta[] = [];
+  try {
+    recentRevisions = await store.listRevisions(p.id, 5);
+  } catch {
+    recentRevisions = [];
+  }
   return {
     record: {
       ...p,
       active: row.active,
       overridden: row.overridden,
+      recentRevisions,
     },
     detail: {
       kind: "persona-pack",
       title: p.id,
       subtitle: `${p.lane} · ${row.active ? "active" : "inactive"}${
         row.overridden ? " · overridden" : " · built-in"
+      }${
+        recentRevisions.length
+          ? ` · ${recentRevisions.length} recent revision(s)`
+          : ""
       }`,
       editable: ["stance", "judgment", "rhythm", "bans", "authorizedFacts"],
     },
@@ -48,7 +63,7 @@ export function createCommunityPersonasCollection(
       list: true,
       get: true,
       patch: true,
-      actions: ["set_active", "reset"],
+      actions: ["set_active", "reset", "list_revisions", "restore"],
     },
 
     async list(filter: ListFilter = {}): Promise<ListResult> {
@@ -80,7 +95,7 @@ export function createCommunityPersonasCollection(
 
     async get(id: string): Promise<GetResult | null> {
       const row = await store.get(id);
-      return row ? toGet(row) : null;
+      return row ? toGet(store, row) : null;
     },
 
     async patch(
@@ -88,19 +103,53 @@ export function createCommunityPersonasCollection(
       body: Record<string, unknown>
     ): Promise<GetResult> {
       const row = await store.patch(id, body);
-      return toGet(row);
+      return toGet(store, row);
     },
 
     async action(
       name: string,
       id: string,
-      _body: Record<string, unknown> = {}
+      body: Record<string, unknown> = {}
     ): Promise<GetResult> {
       if (name === "set_active") {
-        return toGet(await store.setActive(id));
+        return toGet(store, await store.setActive(id));
       }
       if (name === "reset") {
-        return toGet(await store.reset(id));
+        return toGet(store, await store.reset(id));
+      }
+      if (name === "list_revisions") {
+        const row = await store.get(id);
+        if (!row) throw new Error(`Persona pack not found: ${id}`);
+        const revisions = await store.listRevisions(id);
+        return {
+          record: {
+            id: row.persona.id,
+            lane: row.persona.lane,
+            revisions,
+          },
+          detail: {
+            kind: "persona-revisions",
+            title: `${row.persona.id} revisions`,
+            subtitle: `${revisions.length} revision(s)`,
+            editable: [],
+          },
+        };
+      }
+      if (name === "restore") {
+        const revisionId =
+          typeof body.revisionId === "string"
+            ? body.revisionId
+            : typeof body.id === "string"
+              ? body.id
+              : "";
+        if (!revisionId.trim()) {
+          throw new Error("restore requires body.revisionId");
+        }
+        const note = typeof body.note === "string" ? body.note : undefined;
+        return toGet(
+          store,
+          await store.restore(id, revisionId.trim(), note)
+        );
       }
       throw new Error(`Unknown action: ${name}`);
     },
