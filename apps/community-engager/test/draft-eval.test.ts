@@ -97,6 +97,21 @@ describe("scoreDraft", () => {
     assert.equal(scored.ok, true);
   });
 
+  it("warns when help exceeds the 2–3 sentence band", () => {
+    const scored = scoreDraft(
+      draft({
+        draftText:
+          "For a work capsule start with what fits. Add one polish piece. Then stop buying almosts. Then audit shoes. Then drop duplicates.",
+        intensity: 0,
+      }),
+      { ...baseCase, mustGroundIn: ["capsule", "work"], forceIntensity0: true }
+    );
+    assert.equal(scored.ok, true);
+    assert.ok(
+      scored.findings.some((f) => f.id === "length" && f.severity === "warn")
+    );
+  });
+
   it("exports a non-empty shared ban list", () => {
     assert.ok(SHARED_AI_TELL_PHRASES.length >= 5);
     assert.ok(PERSONA_COACH_TELL_PHRASES.length >= 3);

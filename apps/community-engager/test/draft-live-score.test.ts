@@ -66,7 +66,7 @@ describe("scoreLiveDraft", () => {
   it("passes when draft reuses concrete OP tokens", () => {
     const scored = scoreLiveDraft({
       draftText:
-        "For a rainy commute wool coat, charcoal with a clean lapel usually looks sharper than navy under 200.",
+        "For a rainy commute wool coat, charcoal with a clean lapel usually looks sharper than navy under 200. Keep the hem mid-thigh so trousers still show.",
       title: "Looking for a warm wool coat under 200",
       opText:
         "Need something for rainy commute that still looks sharp with trousers. Prefer navy or charcoal.",
@@ -91,7 +91,7 @@ describe("scoreLiveDraft", () => {
   it("hard-fails On/For quoted title openers", () => {
     const scored = scoreLiveDraft({
       draftText:
-        'On “Looking for a warm wool coat under 200” I\'d pick charcoal for a rainy commute.',
+        'On “Looking for a warm wool coat under 200” I\'d pick charcoal for a rainy commute. Keep the hem mid-thigh.',
       title: "Looking for a warm wool coat under 200",
       opText: "Need charcoal for rainy commute.",
     });
@@ -102,11 +102,12 @@ describe("scoreLiveDraft", () => {
   it("does not treat unquoted On the soft-grounding as meta opener", () => {
     const scored = scoreLiveDraft({
       draftText:
-        "On the charcoal wool side, rainy commute usually wants a mid-thigh hem.",
+        "On the charcoal wool side, rainy commute usually wants a mid-thigh hem. Skip navy if you already own one.",
       title: "Looking for a warm wool coat under 200",
       opText: "Need charcoal for rainy commute wool coat.",
     });
     assert.ok(!scored.hardFails.some((f) => f.id === "meta_title_opener"));
+    assert.equal(scored.ok, true);
   });
 
   it("hard-fails policy/memory leaks in paste text", () => {
@@ -122,6 +123,58 @@ describe("scoreLiveDraft", () => {
     assert.match(String(leak?.message), /past feedback|help-first|pick one priority/i);
   });
 
+  it("hard-fails help drafts over the sentence or word band", () => {
+    const scored = scoreLiveDraft({
+      draftText:
+        "For a rainy commute wool coat, charcoal usually beats navy under 200. Keep the hem mid-thigh so trousers still show. Add a storm flap if you bike. Then layer a thin sweater for office heat. Finally check pocket depth for gloves.",
+      title: "Looking for a warm wool coat under 200",
+      opText:
+        "Need something for rainy commute that still looks sharp with trousers. Prefer navy or charcoal.",
+      kind: "help",
+    });
+    assert.equal(scored.ok, false);
+    assert.ok(scored.hardFails.some((f) => f.id === "length"));
+    assert.match(
+      String(scored.hardFails.find((f) => f.id === "length")?.message),
+      /sentence count|word count/
+    );
+  });
+
+  it("hard-fails complete help replies that still end in a question", () => {
+    const scored = scoreLiveDraft({
+      draftText:
+        "For rainy commute wool, charcoal usually wins under 200. Keep the hem mid-thigh with trousers. What rise are you usually in?",
+      title: "Looking for a warm wool coat under 200",
+      opText:
+        "Need something for rainy commute that still looks sharp with trousers. Prefer charcoal.",
+      kind: "help",
+    });
+    assert.equal(scored.ok, false);
+    assert.ok(scored.hardFails.some((f) => f.id === "closing_question"));
+  });
+
+  it("allows a short help clarifying question alone", () => {
+    const scored = scoreLiveDraft({
+      draftText: "What's the rise on the wool trousers you already own?",
+      title: "Looking for a warm wool coat under 200",
+      opText: "Need charcoal for rainy commute with trousers.",
+      kind: "help",
+    });
+    assert.ok(!scored.hardFails.some((f) => f.id === "closing_question"));
+  });
+
+  it("keeps presence length overshoot as warn only", () => {
+    const scored = scoreLiveDraft({
+      draftText:
+        "Love the charcoal coat with those trousers. The rainy commute vibe is sharp. Navy would also work. Maybe swap the bag too.",
+      title: "Charcoal wool coat for rainy commute",
+      opText: "Outfit with charcoal coat and trousers.",
+      kind: "presence",
+    });
+    assert.ok(scored.findings.some((f) => f.id === "length" && f.severity === "warn"));
+    assert.ok(!scored.hardFails.some((f) => f.id === "length"));
+  });
+
   it("significantTokens prefers longer content words", () => {
     const tokens = significantTokens(
       "wool coat rainy commute charcoal trousers navy"
@@ -133,10 +186,13 @@ describe("scoreLiveDraft", () => {
   it("formatLiveDraftRepairAppendix lists hard fails", () => {
     const appendix = formatLiveDraftRepairAppendix([
       { id: "ai_tell", severity: "fail", message: "check out" },
+      { id: "length", severity: "fail", message: "word count 120 over 80" },
     ]);
     assert.match(appendix, /REPAIR/);
     assert.match(appendix, /ai_tell/);
     assert.match(appendix, /check out/);
+    assert.match(appendix, /2–3 short sentences|under ~80 words/);
+    assert.match(appendix, /end with a statement/i);
   });
 });
 

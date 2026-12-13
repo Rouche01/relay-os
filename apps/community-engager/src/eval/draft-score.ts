@@ -142,7 +142,7 @@ export const DRAFT_GROUNDING_STOPWORDS = new Set([
   "thread",
 ]);
 
-/** Finding ids that trigger one LLM repair retry on the live draft path. */
+/** Finding ids that trigger one LLM repair retry on the live draft path (fail severity only). */
 export const LIVE_DRAFT_HARD_FAIL_IDS = new Set([
   "em_dash",
   "ai_tell",
@@ -151,7 +151,15 @@ export const LIVE_DRAFT_HARD_FAIL_IDS = new Set([
   "weak_grounding",
   "meta_title_opener",
   "policy_leak",
+  "length",
+  "closing_question",
 ]);
+
+/** Help live/eval sentence band (presence stays 1–3). */
+export const HELP_MIN_SENTENCES = 2;
+export const HELP_MAX_SENTENCES = 3;
+/** Help word soft ceiling — over this is a live hard fail (repair). */
+export const HELP_MAX_WORDS = 80;
 
 export type DraftScoreSeverity = "fail" | "warn";
 
@@ -224,10 +232,78 @@ function approxSentenceCount(text: string): number {
     .filter(Boolean).length;
 }
 
+/** Whitespace word count (empty → 0). */
+export function approxWordCount(text: string): number {
+  const t = text.trim();
+  if (!t) return 0;
+  return t.split(/\s+/).filter(Boolean).length;
+}
+
+function endsWithQuestion(text: string): boolean {
+  return /\?\s*$/.test(text.trim());
+}
+
+/**
+ * Habitual questionnaire closer: a complete multi-beat help reply that still
+ * ends in `?`. Short single clarifying asks are allowed.
+ */
+export function isHabitualClosingQuestion(text: string): boolean {
+  if (!endsWithQuestion(text)) return false;
+  const sentences = approxSentenceCount(text);
+  const words = approxWordCount(text);
+  return sentences >= 3 || words >= 50;
+}
+
+function pushLengthFindings(
+  findings: DraftScoreFinding[],
+  opts: {
+    text: string;
+    presence: boolean;
+    /** Live help: overshoot is fail (repair). Offline / presence: warn. */
+    helpHard: boolean;
+  }
+): void {
+  const sentences = approxSentenceCount(opts.text);
+  const words = approxWordCount(opts.text);
+  const minSentences = opts.presence ? 1 : HELP_MIN_SENTENCES;
+  const maxSentences = opts.presence ? 3 : HELP_MAX_SENTENCES;
+
+  if (opts.presence) {
+    if (sentences < minSentences || sentences > maxSentences) {
+      findings.push({
+        id: "length",
+        severity: "warn",
+        message: `sentence count ${sentences} outside soft ${minSentences}–${maxSentences} band`,
+      });
+    }
+    return;
+  }
+
+  const sentenceBad =
+    sentences < minSentences || sentences > maxSentences;
+  const wordsBad = words > HELP_MAX_WORDS;
+  if (!sentenceBad && !wordsBad) return;
+
+  const parts: string[] = [];
+  if (sentenceBad) {
+    parts.push(
+      `sentence count ${sentences} outside ${minSentences}–${maxSentences} band`
+    );
+  }
+  if (wordsBad) {
+    parts.push(`word count ${words} over ${HELP_MAX_WORDS}`);
+  }
+  findings.push({
+    id: "length",
+    severity: opts.helpHard ? "fail" : "warn",
+    message: parts.join("; "),
+  });
+}
+
 /**
  * Deterministic humanity / thread-fit checks (no API).
  * Fails on em dashes, banned tells, missing grounding, product when help-only.
- * Soft sentence-count band is a warn only.
+ * Help sentence band is 2–3 (warn offline); presence 1–3 warn.
  */
 export function scoreDraft(
   draft: CommunityDraft,
@@ -266,17 +342,12 @@ export function scoreDraft(
     });
   }
 
-  const sentences = approxSentenceCount(text);
   const presence = evalCase.kind === "presence";
-  const minSentences = presence ? 1 : 2;
-  const maxSentences = presence ? 3 : 5;
-  if (sentences < minSentences || sentences > maxSentences) {
-    findings.push({
-      id: "length",
-      severity: "warn",
-      message: `sentence count ${sentences} outside soft ${minSentences}–${maxSentences} band`,
-    });
-  }
+  pushLengthFindings(findings, {
+    text,
+    presence,
+    helpHard: false,
+  });
 
   const maxIntensity = evalCase.maxIntensity;
   if (maxIntensity !== undefined && draft.intensity > maxIntensity) {
@@ -388,19 +459,25 @@ export function scoreLiveDraft(input: {
     });
   }
 
-  const sentences = approxSentenceCount(text);
   const presence = kind === "presence";
-  const minSentences = presence ? 1 : 2;
-  const maxSentences = presence ? 3 : 5;
-  if (sentences < minSentences || sentences > maxSentences) {
+  pushLengthFindings(findings, {
+    text,
+    presence,
+    helpHard: true,
+  });
+
+  if (!presence && isHabitualClosingQuestion(text)) {
     findings.push({
-      id: "length",
-      severity: "warn",
-      message: `sentence count ${sentences} outside soft ${minSentences}–${maxSentences} band`,
+      id: "closing_question",
+      severity: "fail",
+      message:
+        "drop closing question; end with the tip (complete answers should not tack on a questionnaire closer)",
     });
   }
 
-  const hardFails = findings.filter((f) => LIVE_DRAFT_HARD_FAIL_IDS.has(f.id));
+  const hardFails = findings.filter(
+    (f) => f.severity === "fail" && LIVE_DRAFT_HARD_FAIL_IDS.has(f.id)
+  );
   const ok = hardFails.length === 0;
   return { ok, findings, hardFails, overlap };
 }
@@ -418,6 +495,8 @@ export function formatLiveDraftRepairAppendix(
     "- Drop banned AI/coach phrases entirely.",
     '- Never open with On/For "title" citations; do not echo policy/memory (help-first, past feedback, warmup, intensity).',
     "- Reuse 2–3 concrete words or details from the thread title/OP body so the reply is clearly about THIS post.",
+    `- Shorten to ${HELP_MIN_SENTENCES}–${HELP_MAX_SENTENCES} short sentences and under ~${HELP_MAX_WORDS} words (one beat only).`,
+    "- Default: end with a statement, not a question. Drop a trailing question unless the whole reply is one short clarifying ask.",
     "- Keep the same JSON schema (draftText, intensity, optional rationale).",
   ];
   return lines.join("\n");
