@@ -62,6 +62,8 @@ Set `personaEnabled` / `COMMUNITY_PERSONA_ENABLED=false` to fall back to static 
 
 Tune copy live in **Admin → Personas** (`packs.json` overrides). Draft resolve order: config/env persona id → active pack in `packs.json` → built-in `{lane}.default`. File overrides apply without redeploy; kill switch still skips personas entirely.
 
+Help length / question habits live mainly in **`help.default` → `rhythm`** (built-in default: 2–3 short sentences, statement-first, rare clarifying question). After pulling new code, if the host already has an override, **reset or patch** that pack in Admin — otherwise the new built-in rhythm never reaches the model. Quality-gate hard fails (length / closing question) stay in code and are not Admin-editable.
+
 ### HITL persona spot-check (help drafts)
 
 Before Approve, a fast pass on voice (not just promo):

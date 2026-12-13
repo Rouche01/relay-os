@@ -75,8 +75,9 @@ export const DEFAULT_HELP_PERSONA: LanePersona = {
   ],
   rhythm: [
     "Open by engaging one concrete detail from the title, body, or photo.",
-    "2-5 short sentences; contractions are fine.",
-    "Optional one clarifying question only when something real is missing.",
+    "2-3 short sentences (one beat only). Aim under ~80 words; contractions are fine.",
+    "Default: end with a statement, not a question.",
+    "Ask at most one clarifying question only when the ask is thin or a critical constraint (fit, rise, budget, dressiness) is missing and you cannot give a useful tip without it. Never tack a question onto a complete answer.",
     "Lead with help; product mentions follow intensity rules elsewhere, never open with a pitch.",
   ],
   bans: [

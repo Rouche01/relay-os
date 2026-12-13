@@ -219,10 +219,14 @@ describe("buildDraftPrompt", () => {
     assert.match(prompt, /Authorized personal facts: none/);
     assert.match(prompt, /Only use authorized personal facts/);
     assert.match(prompt, /Voice \(required\)/);
+    assert.match(prompt, /2-3 short sentences/);
+    assert.match(prompt, /end with a statement, not a question/i);
+    assert.match(prompt, /Never tack a question onto a complete answer/i);
     assert.match(prompt, /Ban AI\/coach\/retail tells/);
     assert.match(prompt, /Em dashes and en dashes: never/);
     assert.doesNotMatch(prompt, /almost never/);
     assert.doesNotMatch(prompt, /—/);
+    assert.doesNotMatch(prompt, /2-5 short sentences/);
     assert.match(prompt, /from the pic, yeah/i);
     assert.match(prompt, /"check out"/i);
     assert.match(prompt, /reuse 2–3 concrete words|Ground in THIS thread/i);
@@ -273,6 +277,8 @@ describe("buildDraftPrompt", () => {
     assert.doesNotMatch(prompt, /Persona \(help\.default\)/);
     assert.doesNotMatch(prompt, /Thread archetype/);
     assert.match(prompt, /thoughtful commenter/);
+    assert.match(prompt, /2-3 short sentences/);
+    assert.match(prompt, /end with a statement, not a question/i);
     assert.match(prompt, /Ban AI\/coach\/retail tells/);
   });
 
@@ -288,6 +294,7 @@ describe("buildDraftPrompt", () => {
     assert.match(prompt, /cannot see/i);
     assert.match(prompt, /do not invent colors/i);
     assert.match(prompt, /skip stock openers/i);
+    assert.match(prompt, /end with a statement/i);
     assert.doesNotMatch(prompt, /from the pics…/i);
     assert.doesNotMatch(prompt, /—/);
     assert.match(prompt, /live taping/);
