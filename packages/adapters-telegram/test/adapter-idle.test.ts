@@ -381,6 +381,65 @@ describe("TelegramFeedbackAdapter idle ops", () => {
   });
 });
 
+describe("TelegramFeedbackAdapter poll recovery", () => {
+  it("continues polling after getUpdates throws (timeout / network)", async () => {
+    let calls = 0;
+    const sent: string[] = [];
+    const client = {
+      async sendMessage(params: { text: string; chat_id: number }) {
+        sent.push(params.text);
+        return {
+          message_id: 1,
+          chat: { id: params.chat_id },
+          date: 0,
+        };
+      },
+      async getUpdates() {
+        calls += 1;
+        if (calls === 1) {
+          throw new Error("Telegram API getUpdates timed out after 40ms");
+        }
+        if (calls === 2) {
+          return [
+            {
+              update_id: 1,
+              message: {
+                message_id: 10,
+                date: 0,
+                chat: { id: 42, type: "private" },
+                from: { id: 42, first_name: "op" },
+                text: "/status",
+              },
+            },
+          ];
+        }
+        await new Promise((r) => setTimeout(r, 30));
+        return [];
+      },
+      async answerCallbackQuery() {},
+      async editMessageReplyMarkup() {},
+    };
+
+    const idleTexts: string[] = [];
+    const adapter = new TelegramFeedbackAdapter({
+      botToken: "test",
+      allowlistUserId: 42,
+      client,
+      onIdleMessage: async (ctx) => {
+        idleTexts.push(ctx.text);
+        return "status-ok";
+      },
+    });
+    adapter.start();
+    // pollLoop sleeps 2s after the first error before retrying
+    await waitFor(() => idleTexts.length === 1, 5000);
+    assert.deepEqual(idleTexts, ["/status"]);
+    assert.equal(sent.at(-1), "status-ok");
+    assert.ok(calls >= 2);
+    await adapter.stop();
+  });
+});
+
 describe("truncateTelegramText", () => {
   it("leaves short text alone", () => {
     assert.equal(truncateTelegramText("hi"), "hi");

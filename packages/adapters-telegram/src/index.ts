@@ -8,7 +8,15 @@ export type {
   TelegramMarkPostedArmHandler,
   TelegramMarkPostedArmInfo,
 } from "./types.js";
-export { TelegramClient, type TelegramBotCommand } from "./client.js";
+export {
+  TelegramClient,
+  longPollAbortMs,
+  TELEGRAM_HTTP_TIMEOUT_MS,
+  TELEGRAM_LONG_POLL_GRACE_MS,
+  type TelegramBotCommand,
+  type TelegramClientOptions,
+  type FetchLike,
+} from "./client.js";
 export {
   resolveFeedbackKind,
   formatFeedbackMessage,
