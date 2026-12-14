@@ -224,6 +224,10 @@ export interface DraftRuntimeConfig {
   helpPersonaId: string;
   presencePersonaId: string;
   createPersonaId: string;
+  /** Help: free-form constraint brief before draft. Default true. */
+  constraintBrief: boolean;
+  /** Help: post-draft constraint judge. Default true. */
+  constraintJudge: boolean;
 }
 
 /** block = force intensity 0; warn = allow but surface in HITL. */
@@ -853,6 +857,16 @@ export function getCommunityConfig(
         env,
         "COMMUNITY_PERSONA_CREATE_ID",
         policy.draft?.createPersonaId ?? "create.default"
+      ),
+      constraintBrief: envBool(
+        env,
+        "COMMUNITY_CONSTRAINT_BRIEF",
+        policy.draft?.constraintBrief !== false
+      ),
+      constraintJudge: envBool(
+        env,
+        "COMMUNITY_CONSTRAINT_JUDGE",
+        policy.draft?.constraintJudge !== false
       ),
     },
   };

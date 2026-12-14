@@ -30,6 +30,10 @@ import { loadDraftOpImages, type FetchedOpImage } from "./op-image.js";
 import { inferOpMedia } from "./op-media.js";
 import { formatLiveBanPhrasesForPrompt } from "../../eval/draft-score.js";
 import {
+  extractConstraintBrief,
+  formatConstraintBriefForPrompt,
+} from "./constraint-judge.js";
+import {
   DISCLOSURE_RE,
   normalizeLpBase,
   PRODUCT_RE,
@@ -274,12 +278,17 @@ export function buildDraftPrompt(
     personaEnabled?: boolean;
     /** Appended after memory for one-shot quality repair retries. */
     repairAppendix?: string;
+    /** Free-form OP constraint bullets (help scaffolding). */
+    constraintBullets?: readonly string[];
   }
 ): string {
   const { opText, memorySection, mediaSection } = sharedThreadContext(
     draft,
     memoryBlock,
     { imageAttached: opts?.imageAttached, imageCount: opts?.imageCount }
+  );
+  const constraintSection = formatConstraintBriefForPrompt(
+    opts?.constraintBullets
   );
   const lp = normalizeLpBase(opts?.lpBaseUrl ?? "https://gostylens.app");
   const pb = opts?.playbook;
@@ -394,6 +403,7 @@ export function buildDraftPrompt(
         ? "(no body; use the title and the attached image)"
         : "(no body; use the title, and respect PHOTO / MEDIA CONSTRAINT if present)"),
     "",
+    constraintSection,
     memorySection,
     ...(opts?.repairAppendix?.trim() ? [opts.repairAppendix.trim()] : []),
   ].join("\n");
@@ -530,6 +540,7 @@ export function buildDraftPromptForKind(
     includeArchetypeOverlay?: boolean;
     personaEnabled?: boolean;
     repairAppendix?: string;
+    constraintBullets?: readonly string[];
   }
 ): string {
   if (presenceForcesIntensity0(draft)) {
@@ -622,6 +633,13 @@ export async function generateDraftViaLlm(input: {
   ) => Promise<FetchedOpImage | null>;
   /** One-shot quality repair appendix (appended to the user prompt). */
   repairAppendix?: string;
+  /**
+   * Precomputed constraint bullets (skip re-extract on repair).
+   * When omitted, help lane may extract via draft.constraintBrief.
+   */
+  constraintBullets?: readonly string[];
+  /** Override draft.constraintBrief (tests). */
+  constraintBrief?: boolean;
 }): Promise<ParsedDraftJson> {
   const presenceLane = presenceForcesIntensity0(input.draft);
   const loadImages =
@@ -658,12 +676,47 @@ export async function generateDraftViaLlm(input: {
     loadThrew,
   });
   const { imageAttached, imageCount } = media;
+
+  let constraintBullets = (input.constraintBullets ?? [])
+    .map((b) => b.trim())
+    .filter(Boolean);
+  const briefEnabled =
+    input.constraintBrief ??
+    getCommunityConfig().draft.constraintBrief !== false;
+  // Skip brief on repair retries (appendix already carries fixes; avoid extra LLM call).
+  if (
+    !presenceLane &&
+    briefEnabled &&
+    input.constraintBullets === undefined &&
+    !input.repairAppendix?.trim()
+  ) {
+    try {
+      const brief = await extractConstraintBrief({
+        client: input.client,
+        threadTitle: input.draft.threadTitle,
+        opText: input.draft.opText,
+      });
+      constraintBullets = brief.bullets;
+      if (constraintBullets.length) {
+        console.log(
+          `[draft:constraints] brief bullets=${constraintBullets.length}`
+        );
+      }
+    } catch (err) {
+      console.warn(
+        `[draft:constraints] brief failed; drafting without bullets:`,
+        err instanceof Error ? err.message : err
+      );
+    }
+  }
+
   const prompt = buildDraftPromptForKind(input.draft, input.memoryBlock, {
     warmupActive: input.warmupActive || presenceLane,
     lpBaseUrl: input.lpBaseUrl,
     playbook: input.playbook,
     imageAttached,
     imageCount,
+    ...(constraintBullets.length ? { constraintBullets } : {}),
     ...(input.repairAppendix?.trim()
       ? { repairAppendix: input.repairAppendix.trim() }
       : {}),

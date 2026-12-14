@@ -88,6 +88,16 @@ export interface DraftFileConfig {
   presencePersonaId?: string;
   /** Pack id override (default `create.default`). */
   createPersonaId?: string;
+  /**
+   * Help lane: LLM free-form constraint bullets injected into the draft prompt.
+   * Default true. Failures fall back to drafting without bullets.
+   */
+  constraintBrief?: boolean;
+  /**
+   * Help lane: post-draft constraint judge (gates repair). Default true.
+   * Wired in finalizeLlmDraftWithQualityGate.
+   */
+  constraintJudge?: boolean;
 }
 
 export interface PromoFileConfig {
@@ -341,6 +351,8 @@ const BUILTIN_DEFAULTS: CommunityAppConfig = {
     helpPersonaId: "help.default",
     presencePersonaId: "presence.default",
     createPersonaId: "create.default",
+    constraintBrief: true,
+    constraintJudge: true,
   },
 };
 
@@ -586,6 +598,8 @@ function normalizeDraftConfig(
     createPersonaId: String(
       d.createPersonaId?.trim() || BUILTIN_DEFAULTS.draft.createPersonaId
     ),
+    constraintBrief: d.constraintBrief !== false,
+    constraintJudge: d.constraintJudge !== false,
   };
 }
 

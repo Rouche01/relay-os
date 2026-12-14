@@ -243,6 +243,15 @@ describe("buildDraftPrompt", () => {
     assert.match(prompt, /trailing closer/i);
   });
 
+  it("injects CONSTRAINTS block when constraintBullets are set", () => {
+    const prompt = buildDraftPrompt(draft(), undefined, {
+      constraintBullets: ["Avoid polyester", "Stay under EUR 220"],
+    });
+    assert.match(prompt, /CONSTRAINTS \(from OP/);
+    assert.match(prompt, /- Avoid polyester/);
+    assert.match(prompt, /- Stay under EUR 220/);
+  });
+
   it("adds systems archetype overlay for ICP wardrobe language", () => {
     const prompt = buildDraftPrompt(
       draft({
@@ -419,6 +428,7 @@ describe("generateDraftViaLlm", () => {
       draft: draft(),
       client: fake,
       loadImages: async () => [],
+      constraintBrief: false,
     });
     assert.equal(parsed.provider, "anthropic");
     assert.equal(parsed.model, "claude-sonnet-5-5");
@@ -428,6 +438,48 @@ describe("generateDraftViaLlm", () => {
     assert.equal(parsed.imageAttached, false);
     assert.equal(parsed.imageCount, 0);
     assert.equal(parsed.imageFailReason, undefined);
+  });
+
+  it("extracts constraint brief then drafts with CONSTRAINTS in the prompt", async () => {
+    let calls = 0;
+    const fake: LlmClient = {
+      provider: "anthropic",
+      async completeJson(req) {
+        calls += 1;
+        const text = req.messages.map((m) => String(m.content)).join("");
+        if (calls === 1) {
+          assert.match(text, /hard constraints and must-haves/i);
+          return {
+            text: JSON.stringify({
+              bullets: ["Avoid polyester", "Under EUR 220"],
+            }),
+            provider: "anthropic",
+            model: "claude-sonnet-5-5",
+          };
+        }
+        assert.match(text, /CONSTRAINTS \(from OP/);
+        assert.match(text, /Avoid polyester/);
+        return {
+          text: JSON.stringify({
+            draftText: "Skip poly blends; look for cotton fleece under that price.",
+            intensity: 0,
+          }),
+          provider: "anthropic",
+          model: "claude-sonnet-5-5",
+        };
+      },
+    };
+    const parsed = await generateDraftViaLlm({
+      draft: draft({
+        threadTitle: "Quality hoodie",
+        opText: "No polyester; under EUR 220 cotton hoodie.",
+      }),
+      client: fake,
+      loadImages: async () => [],
+      constraintBrief: true,
+    });
+    assert.equal(calls, 2);
+    assert.match(parsed.draftText, /cotton fleece/i);
   });
 
   it("records attach evidence when loadImages returns pixels", async () => {
@@ -461,6 +513,7 @@ describe("generateDraftViaLlm", () => {
           bytes: 68,
         },
       ],
+      constraintBrief: false,
     });
     assert.equal(parsed.opMediaKind, "image");
     assert.equal(parsed.imageAttached, true);
@@ -489,6 +542,7 @@ describe("generateDraftViaLlm", () => {
       }),
       client: fake,
       loadImages: async () => [],
+      constraintBrief: false,
     });
     assert.equal(parsed.opMediaKind, "gallery");
     assert.equal(parsed.imageAttached, false);
@@ -728,6 +782,7 @@ describe("draftReply stub fallback", () => {
       }),
       client: fake,
       loadImages: async () => [TINY_PNG],
+      constraintBrief: false,
     });
     assert.equal(parsed.imageAttached, true);
     assert.match(parsed.draftText, /loafers|trousers|drinks/i);

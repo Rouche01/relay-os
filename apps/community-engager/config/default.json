@@ -77,6 +77,8 @@
     "archetypeOverlay": true,
     "helpPersonaId": "help.default",
     "presencePersonaId": "presence.default",
-    "createPersonaId": "create.default"
+    "createPersonaId": "create.default",
+    "constraintBrief": true,
+    "constraintJudge": true
   }
 }

@@ -4,6 +4,8 @@ import type { LlmClient } from "@relay/llm";
 import {
   CONSTRAINT_CONFLICT_ID,
   constraintConflictFinding,
+  extractConstraintBrief,
+  formatConstraintBriefForPrompt,
   judgeConstraintFidelity,
 } from "../src/stages/draft/constraint-judge.js";
 
@@ -130,6 +132,55 @@ describe("judgeConstraintFidelity", () => {
         }),
       /JSON parse failed/
     );
+  });
+});
+
+describe("extractConstraintBrief", () => {
+  it("returns free-form bullets from the model", async () => {
+    const brief = await extractConstraintBrief({
+      client: fakeClient({
+        bullets: [
+          "Avoid polyester",
+          "Comfortable gauze/soft cotton hoodie with hood",
+          "Stay under about EUR 220",
+          "Prefer EU-reachable options",
+        ],
+      }),
+      threadTitle: SWEATSHIRT_TITLE,
+      opText: SWEATSHIRT_OP,
+    });
+    assert.equal(brief.bullets.length, 4);
+    assert.match(brief.bullets[0]!, /polyester/i);
+    assert.match(brief.bullets.join(" "), /EUR 220|220/i);
+  });
+
+  it("caps at 7 bullets and drops empties", async () => {
+    const brief = await extractConstraintBrief({
+      client: fakeClient({
+        bullets: ["a", "", "b", "c", "d", "e", "f", "g", "h", "i"],
+      }),
+      threadTitle: SWEATSHIRT_TITLE,
+      opText: SWEATSHIRT_OP,
+    });
+    assert.deepEqual(brief.bullets, ["a", "b", "c", "d", "e", "f", "g"]);
+  });
+});
+
+describe("formatConstraintBriefForPrompt", () => {
+  it("returns empty when no bullets", () => {
+    assert.equal(formatConstraintBriefForPrompt([]), "");
+    assert.equal(formatConstraintBriefForPrompt(undefined), "");
+  });
+
+  it("formats a CONSTRAINTS block", () => {
+    const block = formatConstraintBriefForPrompt([
+      "Avoid polyester",
+      "Under EUR 220",
+    ]);
+    assert.match(block, /CONSTRAINTS \(from OP/);
+    assert.match(block, /- Avoid polyester/);
+    assert.match(block, /- Under EUR 220/);
+    assert.doesNotMatch(block, /—/);
   });
 });
 

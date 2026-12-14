@@ -120,6 +120,8 @@ function baseCfg(dataDir: string): CommunityRuntimeConfig {
       helpPersonaId: "help.default",
       presencePersonaId: "presence.default",
       createPersonaId: "create.default",
+      constraintBrief: true,
+      constraintJudge: true,
     },
   };
 }
