@@ -1,10 +1,15 @@
 import {
   formatLiveDraftRepairAppendix,
+  LIVE_DRAFT_HARD_FAIL_IDS,
   scoreLiveDraft,
   significantTokens,
   type DraftScoreFinding,
 } from "../../eval/draft-score.js";
 import { classifyHelpThreadArchetype } from "../../policy/persona.js";
+import {
+  constraintConflictFinding,
+  judgeConstraintFidelity,
+} from "./constraint-judge.js";
 import {
   createDraftLlmClient,
   draftLlmConfigured,
@@ -429,9 +434,66 @@ function attachDraftQualityFindings(
   return { ...draft, draftQualityFindings: findings };
 }
 
+function hardFailsFromFindings(
+  findings: readonly DraftScoreFinding[]
+): DraftScoreFinding[] {
+  return findings.filter(
+    (f) => f.severity === "fail" && LIVE_DRAFT_HARD_FAIL_IDS.has(f.id)
+  );
+}
+
 /**
- * Finalize LLM draft, score voice/grounding, optionally repair once, re-score.
- * Residual findings stay on the draft for HITL details (notify-only still proceeds).
+ * Voice/heuristic score plus optional help-lane constraint judge.
+ * Judge API errors are logged and skipped (do not block the draft).
+ */
+async function scoreDraftWithConstraintJudge(input: {
+  draftText: string;
+  title: string;
+  opText?: string;
+  kind: string;
+  presenceLane: boolean;
+  client: LlmClient;
+  constraintJudge: boolean;
+  constraintBullets?: readonly string[];
+}): Promise<{ findings: DraftScoreFinding[]; hardFails: DraftScoreFinding[] }> {
+  const scored = scoreLiveDraft({
+    draftText: input.draftText,
+    title: input.title,
+    opText: input.opText,
+    kind: input.kind,
+  });
+  const findings = [...scored.findings];
+
+  if (!input.presenceLane && input.constraintJudge) {
+    try {
+      const judged = await judgeConstraintFidelity({
+        client: input.client,
+        threadTitle: input.title,
+        opText: input.opText,
+        draftText: input.draftText,
+        constraintBullets: input.constraintBullets,
+      });
+      const conflict = constraintConflictFinding(judged);
+      if (conflict) {
+        findings.push(conflict);
+        console.warn(
+          `[draft:quality] constraint_conflict: ${conflict.message.slice(0, 160)}`
+        );
+      }
+    } catch (err) {
+      console.warn(
+        `[draft:quality] constraint judge failed; continuing:`,
+        err instanceof Error ? err.message : err
+      );
+    }
+  }
+
+  return { findings, hardFails: hardFailsFromFindings(findings) };
+}
+
+/**
+ * Finalize LLM draft, score voice/grounding (+ help constraint judge),
+ * optionally repair once, re-score. Residual findings stay on the draft for HITL.
  */
 export async function finalizeLlmDraftWithQualityGate(input: {
   draft: CommunityDraft;
@@ -445,12 +507,19 @@ export async function finalizeLlmDraftWithQualityGate(input: {
   memoryBlock?: string;
   client: LlmClient;
   loadImages?: typeof loadDraftOpImages;
+  /** Precomputed brief bullets for the judge (optional). */
+  constraintBullets?: readonly string[];
+  /** Override draft.constraintJudge (tests). */
+  constraintJudge?: boolean;
 }): Promise<CommunityDraft> {
   const finOpts = {
     forceIntensity0: input.forceIntensity0,
     lpBaseUrl: input.lpBaseUrl,
     playbook: input.playbook,
   };
+  const constraintJudge =
+    input.constraintJudge ??
+    getCommunityConfig().draft.constraintJudge !== false;
 
   let working = finalizeDraft(
     {
@@ -464,11 +533,15 @@ export async function finalizeLlmDraftWithQualityGate(input: {
     finOpts
   );
 
-  let scored = scoreLiveDraft({
+  let scored = await scoreDraftWithConstraintJudge({
     draftText: working.draftText,
     title: working.threadTitle,
     opText: working.opText,
     kind: engageKindOf(working),
+    presenceLane: input.presenceLane,
+    client: input.client,
+    constraintJudge,
+    constraintBullets: input.constraintBullets,
   });
 
   if (scored.hardFails.length > 0) {
@@ -488,6 +561,9 @@ export async function finalizeLlmDraftWithQualityGate(input: {
         playbook: input.playbook,
         loadImages: input.loadImages,
         repairAppendix,
+        ...(input.constraintBullets?.length
+          ? { constraintBullets: input.constraintBullets }
+          : {}),
       });
       working = finalizeDraft(
         {
@@ -503,11 +579,15 @@ export async function finalizeLlmDraftWithQualityGate(input: {
         },
         finOpts
       );
-      scored = scoreLiveDraft({
+      scored = await scoreDraftWithConstraintJudge({
         draftText: working.draftText,
         title: working.threadTitle,
         opText: working.opText,
         kind: engageKindOf(working),
+        presenceLane: input.presenceLane,
+        client: input.client,
+        constraintJudge,
+        constraintBullets: input.constraintBullets,
       });
     } catch (err) {
       console.warn(

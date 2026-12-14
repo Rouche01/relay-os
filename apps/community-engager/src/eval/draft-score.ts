@@ -153,6 +153,7 @@ export const LIVE_DRAFT_HARD_FAIL_IDS = new Set([
   "policy_leak",
   "length",
   "closing_question",
+  "constraint_conflict",
 ]);
 
 /** Help live/eval sentence band (presence stays 1–3). */
@@ -497,6 +498,11 @@ export function formatLiveDraftRepairAppendix(
     "- Reuse 2–3 concrete words or details from the thread title/OP body so the reply is clearly about THIS post.",
     `- Shorten to ${HELP_MIN_SENTENCES}–${HELP_MAX_SENTENCES} short sentences and under ~${HELP_MAX_WORDS} words (one beat only).`,
     "- Default: end with a statement, not a question. Drop a trailing question unless the whole reply is one short clarifying ask.",
+    ...(hardFails.some((f) => f.id === "constraint_conflict")
+      ? [
+          "- Honor OP hard constraints; prefer buy criteria over brand lists that conflict; do not re-ask facts the OP already stated.",
+        ]
+      : []),
     "- Keep the same JSON schema (draftText, intensity, optional rationale).",
   ];
   return lines.join("\n");

@@ -194,6 +194,19 @@ describe("scoreLiveDraft", () => {
     assert.match(appendix, /2–3 short sentences|under ~80 words/);
     assert.match(appendix, /end with a statement/i);
   });
+
+  it("formatLiveDraftRepairAppendix adds constraint fidelity guidance", () => {
+    const appendix = formatLiveDraftRepairAppendix([
+      {
+        id: "constraint_conflict",
+        severity: "fail",
+        message: "poly blend vs no polyester",
+      },
+    ]);
+    assert.match(appendix, /constraint_conflict/);
+    assert.match(appendix, /Honor OP hard constraints/i);
+    assert.match(appendix, /buy criteria/i);
+  });
 });
 
 describe("finalizeLlmDraftWithQualityGate", () => {
@@ -231,12 +244,80 @@ describe("finalizeLlmDraftWithQualityGate", () => {
       presenceLane: false,
       client,
       loadImages: async () => [],
+      constraintJudge: false,
     });
 
     assert.equal(calls, 1); // repair path calls generateDraftViaLlm once more
     assert.match(out.draftText, /wool|charcoal|navy|commute/i);
     assert.ok(!out.draftText.includes("—"));
     assert.ok(!/check out/i.test(out.draftText));
+  });
+
+  it("repairs when constraint judge fails even if voice heuristics pass", async () => {
+    let calls = 0;
+    const client: LlmClient = {
+      provider: "anthropic",
+      async completeJson(req) {
+        calls += 1;
+        const schema = req.schema as { properties?: Record<string, unknown> };
+        if (schema.properties && "ok" in schema.properties) {
+          // First judge: conflict. After repair: ok.
+          const ok = calls > 2;
+          return {
+            provider: "anthropic",
+            model: "test-model",
+            text: JSON.stringify({
+              ok,
+              conflicts: ok
+                ? []
+                : ["Champion/Carhartt often poly blends vs no polyester"],
+            }),
+          };
+        }
+        return {
+          provider: "anthropic",
+          model: "test-model",
+          text: JSON.stringify({
+            draftText:
+              "Skip poly blends under that EUR ceiling; look for soft cotton fleece and check the composition label.",
+            intensity: 0,
+          }),
+        };
+      },
+    };
+
+    const out = await finalizeLlmDraftWithQualityGate({
+      draft: baseDraft({
+        threadTitle: "Quality Men 's Sweatshirt",
+        opText:
+          "Gift hoodie, no polyester, Ralph at EUR 220 not worth it, want gauze cotton.",
+        draftText: "placeholder",
+      }),
+      llm: {
+        draftText:
+          "Look at Champion Reverse Weave or Carhartt WIP if you can stretch past EUR 220.",
+        intensity: 0,
+      },
+      provider: "anthropic",
+      draftModel: "test-model",
+      forceIntensity0: true,
+      lpBaseUrl: "https://gostylens.app",
+      playbook: DEFAULT_PLAYBOOK,
+      presenceLane: false,
+      client,
+      loadImages: async () => [],
+      constraintJudge: true,
+      constraintBullets: ["Avoid polyester", "Under EUR 220"],
+    });
+
+    // judge (fail) + repair draft + judge (ok)
+    assert.equal(calls, 3);
+    assert.match(out.draftText, /cotton fleece|composition/i);
+    assert.ok(!/Champion|Carhartt/i.test(out.draftText));
+    const conflict = out.draftQualityFindings?.find(
+      (f) => f.id === "constraint_conflict"
+    );
+    assert.equal(conflict, undefined);
   });
 });
 
