@@ -154,6 +154,7 @@ export const LIVE_DRAFT_HARD_FAIL_IDS = new Set([
   "length",
   "closing_question",
   "constraint_conflict",
+  "redundant_ask",
 ]);
 
 /** Help live/eval sentence band (presence stays 1–3). */
@@ -253,6 +254,63 @@ export function isHabitualClosingQuestion(text: string): boolean {
   const sentences = approxSentenceCount(text);
   const words = approxWordCount(text);
   return sentences >= 3 || words >= 50;
+}
+
+/** OP already stated a money amount / currency (budget ceiling signal). */
+const OP_BUDGET_STATED_RE =
+  /(?:€|£|\$)\s*\d[\d.,]*|\d[\d.,]*\s*(?:€|£|\$|euros?|dollars?|pounds?|eur|usd|gbp)\b/i;
+
+/** Narrow size signals already in the OP (avoid matching casual "large"). */
+const OP_SIZE_STATED_RE =
+  /\b(?:size\s*[a-z0-9./-]+|\d{1,2}\s*'\s*\d{0,2}|\d{1,2}\s*(?:ft|cm)\b|wear(?:ing)?\s+a?\s*\d{2,3})\b/i;
+
+/** Draft asks for budget/size the OP may already have given. */
+const DRAFT_ASKS_BUDGET_RE =
+  /\b(?:without knowing|hard to say without|not sure without)[^.!?\n]{0,80}\b(?:budget|price|euros?|dollars?|pounds?|eur)\b|\b(?:what(?:'s| is) your budget|budget in euros?)\b/i;
+
+const DRAFT_ASKS_SIZE_RE =
+  /\b(?:without knowing|hard to say without|not sure without)[^.!?\n]{0,80}\b(?:size|sizing)\b|\b(?:what(?:'s| is) (?:his|her|their|your) size)\b/i;
+
+function lastSentenceOf(text: string): string {
+  const trimmed = text.trim();
+  if (!trimmed) return "";
+  const parts = trimmed.split(/(?<=[.!?])\s+/).filter(Boolean);
+  return parts[parts.length - 1] ?? trimmed;
+}
+
+/**
+ * Heuristic garnish: draft asks for budget/size already present in the OP.
+ * Trailing-sentence asks → hard fail (repair); elsewhere → warn.
+ */
+export function pushRedundantAskFindings(
+  findings: DraftScoreFinding[],
+  opts: { draftText: string; opText?: string; title?: string }
+): void {
+  const opBlob = `${opts.title ?? ""}\n${opts.opText ?? ""}`;
+  if (!opBlob.trim()) return;
+
+  const draft = opts.draftText ?? "";
+  const last = lastSentenceOf(draft);
+  const statedBudget = OP_BUDGET_STATED_RE.test(opBlob);
+  const statedSize = OP_SIZE_STATED_RE.test(opBlob);
+  if (!statedBudget && !statedSize) return;
+
+  const hits: string[] = [];
+  if (statedBudget && DRAFT_ASKS_BUDGET_RE.test(draft)) hits.push("budget");
+  if (statedSize && DRAFT_ASKS_SIZE_RE.test(draft)) hits.push("size");
+  if (!hits.length) return;
+
+  const trailing =
+    (statedBudget && DRAFT_ASKS_BUDGET_RE.test(last)) ||
+    (statedSize && DRAFT_ASKS_SIZE_RE.test(last));
+
+  findings.push({
+    id: "redundant_ask",
+    severity: trailing ? "fail" : "warn",
+    message: trailing
+      ? `trailing ask for already-stated ${hits.join("/")}; drop the closer`
+      : `asks for already-stated ${hits.join("/")}`,
+  });
 }
 
 function pushLengthFindings(
@@ -440,6 +498,12 @@ export function scoreLiveDraft(input: {
     });
   }
 
+  pushRedundantAskFindings(findings, {
+    draftText: text,
+    title: input.title,
+    opText: input.opText,
+  });
+
   const tokens = significantTokens(
     `${input.title ?? ""}\n${input.opText ?? ""}`
   );
@@ -501,6 +565,11 @@ export function formatLiveDraftRepairAppendix(
     ...(hardFails.some((f) => f.id === "constraint_conflict")
       ? [
           "- Honor OP hard constraints; prefer buy criteria over brand lists that conflict; do not re-ask facts the OP already stated.",
+        ]
+      : []),
+    ...(hardFails.some((f) => f.id === "redundant_ask")
+      ? [
+          "- Do not ask for budget/size/region the OP already stated; end with the tip, not a questionnaire closer.",
         ]
       : []),
     "- Keep the same JSON schema (draftText, intensity, optional rationale).",

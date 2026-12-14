@@ -207,6 +207,47 @@ describe("scoreLiveDraft", () => {
     assert.match(appendix, /Honor OP hard constraints/i);
     assert.match(appendix, /buy criteria/i);
   });
+
+  it("fails trailing without-knowing budget when OP already stated a price", () => {
+    const scored = scoreLiveDraft({
+      draftText:
+        "The polyester worry on that EUR 220 Ralph hoodie is fair. Look for soft cotton fleece and check the label. Without knowing his size or your budget in euros, that is as specific as I can get.",
+      title: "Quality Men 's Sweatshirt",
+      opText:
+        "Gift hoodie without polyester. Ralph at €220 is not worth it. Want gauze cotton.",
+      kind: "help",
+    });
+    const hit = scored.findings.find((f) => f.id === "redundant_ask");
+    assert.ok(hit);
+    assert.equal(hit!.severity, "fail");
+    assert.ok(scored.hardFails.some((f) => f.id === "redundant_ask"));
+    assert.match(hit!.message, /budget/i);
+  });
+
+  it("warns when redundant ask is not the trailing sentence", () => {
+    const scored = scoreLiveDraft({
+      draftText:
+        "Without knowing your budget in euros I would still skip poly blends. Soft cotton fleece under that Ralph price is the move.",
+      title: "Quality hoodie",
+      opText: "No polyester. Ralph at €220 not worth it.",
+      kind: "help",
+    });
+    const hit = scored.findings.find((f) => f.id === "redundant_ask");
+    assert.ok(hit);
+    assert.equal(hit!.severity, "warn");
+    assert.ok(!scored.hardFails.some((f) => f.id === "redundant_ask"));
+  });
+
+  it("skips redundant_ask when OP has no budget or size signal", () => {
+    const scored = scoreLiveDraft({
+      draftText:
+        "Without knowing your budget that is as specific as I can get.",
+      title: "Hoodie ideas",
+      opText: "Looking for a cozy cotton hoodie with a hood.",
+      kind: "help",
+    });
+    assert.ok(!scored.findings.some((f) => f.id === "redundant_ask"));
+  });
 });
 
 describe("finalizeLlmDraftWithQualityGate", () => {
