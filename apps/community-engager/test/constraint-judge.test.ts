@@ -8,24 +8,12 @@ import {
   formatConstraintBriefForPrompt,
   judgeConstraintFidelity,
 } from "../src/stages/draft/constraint-judge.js";
-
-/** Dogfood OP: reddit-1ykj9zi Quality Men's Sweatshirt */
-const SWEATSHIRT_TITLE = "Quality Men 's Sweatshirt";
-const SWEATSHIRT_OP = `Hello everyone, it's Christmas very soon and I would like to give a gift to my boyfriend, I'm looking for a hoodie with a hood that is of excellent quality without spending a kidney...
-
-He's a simple person, I initially evaluated some Ralph sweatshirts, but when we check the compositions, we say that polyester is more than present and the price (€220) is not worth it.
-
-I'm looking for a comfortable, gauze cotton hoodie. Can you recommend anything to me?
-
-If you can recommend any brands to me, I would be more than grateful.
-
-Thank you so much in advance.`;
-
-const BAD_DRAFT =
-  "The polyester worry on that €220 Ralph hoodie is fair. Look at Champion Reverse Weave, Carhartt WIP, or Lady White Co if you can stretch to it, and check the GSM since 400+ holds up for years. Without knowing his size or your budget in euros, that's as specific as I can get.";
-
-const GOOD_DRAFT =
-  "The polyester worry is fair, and €220 for a blend isn't worth it. For 100% cotton at a lower price, look for EU-available cotton fleece hoodies and check the composition on the product page since it varies by style. Soft brushed fleece inside beats chasing max GSM.";
+import {
+  SWEATSHIRT_BAD_DRAFT,
+  SWEATSHIRT_GOOD_DRAFT,
+  SWEATSHIRT_OP,
+  SWEATSHIRT_TITLE,
+} from "./fixtures/sweatshirt-op.js";
 
 function fakeClient(payload: unknown): LlmClient {
   return {
@@ -53,7 +41,7 @@ describe("judgeConstraintFidelity", () => {
       }),
       threadTitle: SWEATSHIRT_TITLE,
       opText: SWEATSHIRT_OP,
-      draftText: BAD_DRAFT,
+      draftText: SWEATSHIRT_BAD_DRAFT,
     });
     assert.equal(result.ok, false);
     assert.equal(result.conflicts.length, 3);
@@ -65,7 +53,7 @@ describe("judgeConstraintFidelity", () => {
       client: fakeClient({ ok: true, conflicts: ["should be ignored"] }),
       threadTitle: SWEATSHIRT_TITLE,
       opText: SWEATSHIRT_OP,
-      draftText: GOOD_DRAFT,
+      draftText: SWEATSHIRT_GOOD_DRAFT,
     });
     assert.equal(result.ok, true);
     assert.deepEqual(result.conflicts, []);
@@ -89,7 +77,7 @@ describe("judgeConstraintFidelity", () => {
       client,
       threadTitle: SWEATSHIRT_TITLE,
       opText: SWEATSHIRT_OP,
-      draftText: GOOD_DRAFT,
+      draftText: SWEATSHIRT_GOOD_DRAFT,
       constraintBullets: ["Avoid polyester", "Stay under ~EUR 220"],
     });
     assert.match(seen, /Constraint focus bullets/);
@@ -104,7 +92,7 @@ describe("judgeConstraintFidelity", () => {
       client: fakeClient({ ok: false, conflicts: [] }),
       threadTitle: SWEATSHIRT_TITLE,
       opText: SWEATSHIRT_OP,
-      draftText: BAD_DRAFT,
+      draftText: SWEATSHIRT_BAD_DRAFT,
     });
     assert.equal(result.ok, false);
     assert.equal(result.conflicts.length, 1);
@@ -128,7 +116,7 @@ describe("judgeConstraintFidelity", () => {
           client,
           threadTitle: SWEATSHIRT_TITLE,
           opText: SWEATSHIRT_OP,
-          draftText: BAD_DRAFT,
+          draftText: SWEATSHIRT_BAD_DRAFT,
         }),
       /JSON parse failed/
     );

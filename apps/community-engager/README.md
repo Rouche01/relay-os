@@ -57,8 +57,12 @@ Help / presence / create prompts load packs from [`src/policy/persona.ts`](./src
 | `helpPersonaId` | `help.default` | `COMMUNITY_PERSONA_HELP_ID` |
 | `presencePersonaId` | `presence.default` | `COMMUNITY_PERSONA_PRESENCE_ID` |
 | `createPersonaId` | `create.default` | `COMMUNITY_PERSONA_CREATE_ID` |
+| `constraintBrief` | `true` (help) | `COMMUNITY_CONSTRAINT_BRIEF` |
+| `constraintJudge` | `true` (help) | `COMMUNITY_CONSTRAINT_JUDGE` |
 
 Set `personaEnabled` / `COMMUNITY_PERSONA_ENABLED=false` to fall back to static Voice-only prompts (kill switch). Playbook stays compliance-only (rules / plugs); personality is not per-sub in v1.
+
+**Constraint fidelity (help lane):** OP prose is authority. Optional free-form constraint **brief** (LLM `string[]` bullets) is injected into the draft prompt for focus. After draft, a **constraint judge** checks the reply against the OP (and bullets); `constraint_conflict` is a live hard fail → same one-shot repair path as voice heuristics. Narrow heuristic `redundant_ask` fails trailing “without knowing … budget/size” when the OP already stated those. Kill switches: `constraintBrief` / `constraintJudge` (or env above). Judge/brief API errors do not block the draft. Residual findings still show on the HITL card.
 
 Tune copy live in **Admin → Personas** (`packs.json` overrides). Draft resolve order: config/env persona id → active pack in `packs.json` → built-in `{lane}.default`. File overrides apply without redeploy; kill switch still skips personas entirely.
 
@@ -75,6 +79,7 @@ Before Approve, a fast pass on voice (not just promo):
 | Numbered framework / capsule sermon that fits any post | One concrete take tied to this OP |
 | Stylist funnel (“Happy to help”, “elevate the look”) | Peer tone; may disagree on fit for the job |
 | Invented personal story, shops, or prices | Grounded in title/body/photo only |
+| Brands/tips that fight OP constraints (budget, no-poly, locale) | Criteria-first or brands that clearly fit the ask |
 | Same-y coach closer after a full answer | Stops when the ask is answered |
 
 Offline: `pnpm eval:drafts` (deterministic) · `--judge` adds `threadFit/soundsHuman/specificity/personaFit` (advisory; `--strict-judge` fails any score &lt; 3).
@@ -223,7 +228,7 @@ flowchart TD
 | `ensure_session` | Cookie jar / HITL login before live browser work (skipped when dry-run unless `REDDIT_ENSURE_SESSION=true`) |
 | `discover` | Read-only subreddit research → `choice` HITL to promote onto allowlist (or skip) |
 | `scout` | Find actionable threads on **postable** allowlist (browser → json → oauth → fixtures); anti-bot wall → headed browser + Telegram/CLI Approve (never auto-solved) |
-| `draft` | Write a reply via `@relay/llm` (`COMMUNITY_DRAFT_LLM=gemini\|anthropic`) when that provider’s API key is set; otherwise a stub. May pull VoltMem context. **Media-led threads require attached OP pixels** (CDN `imageUrl` / gallery slides); missing pixels → skip `media_unresolved`. Media-led **LLM** failures → skip `llm_failed` (still no “can’t see photos” stub / HITL). After finalize, **live voice/grounding heuristics** (`scoreLiveDraft`) run; hard fails (`em_dash`, `ai_tell`, `no_grounding`, `meta_title_opener`, `policy_leak`, …) trigger **one LLM repair retry**, then residual findings show on the HITL card (notify-only still proceeds) |
+| `draft` | Write a reply via `@relay/llm` (`COMMUNITY_DRAFT_LLM=gemini\|anthropic`) when that provider’s API key is set; otherwise a stub. May pull VoltMem context. **Media-led threads require attached OP pixels** (CDN `imageUrl` / gallery slides); missing pixels → skip `media_unresolved`. Media-led **LLM** failures → skip `llm_failed` (still no “can’t see photos” stub / HITL). Help lane may run a free-form **constraint brief**, then after finalize **voice/grounding heuristics** (`scoreLiveDraft`) plus **constraint judge**; hard fails (`em_dash`, `ai_tell`, `no_grounding`, `meta_title_opener`, `policy_leak`, `constraint_conflict`, `redundant_ask`, …) trigger **one LLM repair retry**, then residual findings show on the HITL card (notify-only still proceeds) |
 | `await_approval` | You Approve / Edit / Abort (Telegram or CLI) |
 | `execute` | Dry-run log, or live browser/oauth post (also enrolls post-watch) |
 | `learn` | Persist HITL outcome to VoltMem (`community_outcome`) + allowlist ranking |

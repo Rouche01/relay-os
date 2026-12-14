@@ -10,6 +10,11 @@ import { DEFAULT_PLAYBOOK } from "../src/policy/playbook.js";
 import { finalizeLlmDraftWithQualityGate } from "../src/stages/draft/drafter.js";
 import type { LlmClient } from "@relay/llm";
 import type { CommunityDraft } from "../src/types.js";
+import {
+  SWEATSHIRT_BAD_DRAFT,
+  SWEATSHIRT_OP,
+  SWEATSHIRT_TITLE,
+} from "./fixtures/sweatshirt-op.js";
 
 function baseDraft(over: Partial<CommunityDraft> = {}): CommunityDraft {
   return {
@@ -210,11 +215,9 @@ describe("scoreLiveDraft", () => {
 
   it("fails trailing without-knowing budget when OP already stated a price", () => {
     const scored = scoreLiveDraft({
-      draftText:
-        "The polyester worry on that EUR 220 Ralph hoodie is fair. Look for soft cotton fleece and check the label. Without knowing his size or your budget in euros, that is as specific as I can get.",
-      title: "Quality Men 's Sweatshirt",
-      opText:
-        "Gift hoodie without polyester. Ralph at €220 is not worth it. Want gauze cotton.",
+      draftText: SWEATSHIRT_BAD_DRAFT,
+      title: SWEATSHIRT_TITLE,
+      opText: SWEATSHIRT_OP,
       kind: "help",
     });
     const hit = scored.findings.find((f) => f.id === "redundant_ask");
