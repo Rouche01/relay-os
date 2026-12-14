@@ -372,10 +372,17 @@ export function buildDraftPrompt(
     "Content rules:",
     "- Answer *this* thread only; ground every tip in the title, body, and attached image when present.",
     "- Reuse 2–3 concrete words or details from the title/OP so overlap with the thread is obvious.",
+    "Constraint fidelity (required; OP prose wins over brand recall):",
+    "- Treat every hard ask in the title/OP as binding: avoids (materials, brands, vibes), must-haves, budget/price signals, currency/region/availability, fit/body, occasion/gift context, soft-vs-heavy fabric wording, and similar.",
+    "- A price they called too much / not worth it is a ceiling. Do not recommend at or above it, or suggest stretching past it.",
+    "- Currency/locale cues matter (EUR, GBP, EU shops, etc.): prefer options they can actually buy there; do not default to US-only brands/shipping when the OP is clearly elsewhere.",
+    "- Default to buy criteria (fiber/composition, construction, price band, where to look) when the ask is constrained. Name a brand or product only if it clearly satisfies every hard constraint you are using it for. If unsure, name none; use criteria plus \"check the label/composition on the product page.\"",
+    "- Do not soft-violate constraints (e.g. cotton-poly blends when they rejected polyester; \"mostly cotton\" when they want no poly; heavy/GSM flex when they asked soft/gauze/brushed/comfort).",
+    "- Do not ask for facts the OP already stated (budget, size, region, and similar), especially as a trailing closer.",
+    "- Do not invent substitute attributes, personal tries, shops, or prices you were not given just to sound specific (readable text in an attached image is allowed).",
     opts?.imageAttached
       ? "- The image is attached; treat it as primary evidence. Do not answer the title in the abstract while ignoring what they showed."
       : "- If the body is empty/thin and the title refers to specific items/photos, do not invent those items.",
-    "- Do not invent prices, shops, or a personal story you were not given (readable text in an attached image is allowed).",
     authorizedFactsRule,
     "- Keep draftText under 900 characters.",
     "",

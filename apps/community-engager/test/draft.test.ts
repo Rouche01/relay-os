@@ -233,6 +233,14 @@ describe("buildDraftPrompt", () => {
     assert.match(prompt, /Do not mention GoStylens/);
     assert.match(prompt, /mention by name only/);
     assert.match(prompt, /founder disclosure/);
+    assert.match(prompt, /Constraint fidelity/i);
+    assert.match(prompt, /OP prose wins over brand recall/i);
+    assert.match(prompt, /price they called too much/i);
+    assert.match(prompt, /Default to buy criteria/i);
+    assert.match(prompt, /If unsure, name none/i);
+    assert.match(prompt, /soft-violate/i);
+    assert.match(prompt, /Do not ask for facts the OP already stated/i);
+    assert.match(prompt, /trailing closer/i);
   });
 
   it("adds systems archetype overlay for ICP wardrobe language", () => {
